@@ -1,0 +1,6 @@
+ID=dvr-agent
+NAME=VW HUB 原生应用
+ENABLED=1
+TYPE=oneshot
+RUN=run.sh
+RESTART=always
