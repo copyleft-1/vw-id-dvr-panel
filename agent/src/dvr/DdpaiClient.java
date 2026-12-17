@@ -29,10 +29,13 @@ final class DdpaiClient implements DvrAdapter {
     static final String HOST = "193.168.0.1";
     static final String SSID = "DDPAI_MINI3S_XXXX";
     static final String WIFI_SCRIPT_PATH = "/tmp/dvr-wifi.sh";
+    static final String CONFIG_PATH = "/data/dvr-panel-agent/dvr.conf";
+    private final String ssid;
+    private final String pass;
 
     private static final String WIFI_SCRIPT = "#!/bin/sh\n"
-            + "SSID='DDPAI_MINI3S_XXXX'\n"
-            + "PASS='CHANGE_ME'\n"
+            + "SSID='__SSID_SQ__'\n"
+            + "PASS='__PASS_SQ__'\n"
             + "CTRL=/tmp/dvr_ctrl\n"
             + "CONF=/tmp/dvr_wpa.conf\n"
             + "LOG=/tmp/dvr_wpa.log\n"
@@ -74,8 +77,8 @@ final class DdpaiClient implements DvrAdapter {
             + "ctrl_interface=/tmp/dvr_ctrl\n"
             + "ap_scan=1\n"
             + "network={\n"
-            + "    ssid=\"DDPAI_MINI3S_XXXX\"\n"
-            + "    psk=\"CHANGE_ME\"\n"
+            + "    ssid=\"__SSID_WPA__\"\n"
+            + "    psk=\"__PASS_WPA__\"\n"
             + "    scan_ssid=1\n"
             + "}\n"
             + "EOF\n"
@@ -188,7 +191,35 @@ final class DdpaiClient implements DvrAdapter {
         public int height() { return HEIGHT; }
     }
 
-    DdpaiClient() {}
+    DdpaiClient() {
+        String cfgSsid = SSID;
+        String cfgPass = "CHANGE_ME";
+        try {
+            File cfg = new File(CONFIG_PATH);
+            if (cfg.isFile()) {
+                for (String line : Files.readAllLines(cfg.toPath(), StandardCharsets.UTF_8)) {
+                    line = line.trim();
+                    if (line.startsWith("ssid=")) {
+                        String v = line.substring(5).trim();
+                        if (v.length() > 0) cfgSsid = v;
+                    } else if (line.startsWith("pass=")) {
+                        String v = line.substring(5).trim();
+                        if (v.length() > 0) cfgPass = v;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        this.ssid = cfgSsid;
+        this.pass = cfgPass;
+    }
+
+    private static String shellQuote(String s) {
+        return (s == null ? "" : s).replace("'", "'\\''");
+    }
+
+    private static String wpaEscape(String s) {
+        return (s == null ? "" : s).replace("\\", "\\\\").replace("\"", "\\\"");
+    }
 
     public String wifiConnect() {
         return runWifiScript("connect", 50000);
@@ -200,7 +231,12 @@ final class DdpaiClient implements DvrAdapter {
 
     private String runWifiScript(String arg, int timeoutMs) {
         try {
-            Files.write(Paths.get(WIFI_SCRIPT_PATH), WIFI_SCRIPT.getBytes(StandardCharsets.UTF_8));
+            String script = WIFI_SCRIPT
+                    .replace("__SSID_SQ__", shellQuote(ssid))
+                    .replace("__PASS_SQ__", shellQuote(pass))
+                    .replace("__SSID_WPA__", wpaEscape(ssid))
+                    .replace("__PASS_WPA__", wpaEscape(pass));
+            Files.write(Paths.get(WIFI_SCRIPT_PATH), script.getBytes(StandardCharsets.UTF_8));
             ProcessBuilder pb = new ProcessBuilder("sh", WIFI_SCRIPT_PATH, arg);
             pb.redirectErrorStream(true);
             Process p = pb.start();
@@ -347,7 +383,7 @@ final class DdpaiClient implements DvrAdapter {
 
     public String brandName() { return "DDPAI"; }
     public String defaultModel() { return "DDPAI MINI3S"; }
-    public String ssidText() { return SSID; }
+    public String ssidText() { return ssid; }
     public DvrAdapter.LiveStream createLiveStream() { return new LiveStreamImpl(); }
     public DvrAdapter.FilePlayer createFilePlayer() { return new FilePlayerImpl(); }
     public int liveWidth() { return LiveStreamImpl.WIDTH; }
@@ -755,4 +791,5 @@ final class DdpaiClient implements DvrAdapter {
         return s.length() <= max ? s : s.substring(0, max) + "…";
     }
 }
+
 

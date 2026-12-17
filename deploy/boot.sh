@@ -1,6 +1,6 @@
 #!/bin/sh
 # DvrAgent 注入器（oneshot）：
-#   等 HMI java 起来 -> 稍等 borderfix 先注入 -> Attach 到 MIBMain -> 注册「行车记录仪」「VW HUB」原生应用
+#   等 HMI java 起来 -> 稍等 borderfix 先注入 -> Attach 到 MIBMain -> 注册「行车记录仪」原生应用
 #   agent 常驻在 HMI JVM 内，本脚本完成后退出。
 DIR=/data/dvr-panel-agent
 LOG=$DIR/boot.log

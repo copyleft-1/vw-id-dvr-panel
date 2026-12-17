@@ -15,6 +15,8 @@
 - `DDPAI_MINI3S_XXXX`：替换成你的记录仪热点 SSID（在 `agent/src/dvr/DdpaiClient.java`、`main.go` 和 `config.example.json` 中搜索；页面通过适配器 `ssidText()` 获取）
 - `CHANGE_ME`：替换成你的记录仪热点密码（在 `agent/src/dvr/DdpaiClient.java` 和 `config.example.json` 中搜索）
 
+> 原生 HMI 插件也支持安装时配置：把 `ssid=你的热点`、`pass=你的密码` 写入车机 `/data/dvr-panel-agent/dvr.conf`（每行一项，权限建议 600），`DdpaiClient` 启动时会优先读取该文件，无需重新编译 JAR。`deploy/install.sh` 的 `--ssid` / `--pass` 参数会自动生成该文件。
+
 配置文件示例见 `config.example.json`，实际部署时复制为 `config.json` 并修改；不要把真实密码提交回 Git。
 
 ## 编译
@@ -37,6 +39,24 @@ jar cfm agent/dvr-agent.jar agent/MANIFEST.MF -C agent/build/classes .
 ```
 
 `agent/MANIFEST.MF` 已声明 `Premain-Class` / `Agent-Class`，用于挂载到 HMI 进程。部署脚本见 `deploy/`，通常需要把包、`dvr.png` 放到车机 `/data/dvr-panel-agent/` 并通过开机脚本或服务注入；注入后 HMI 重启才会加载新包。具体目录和重启方式请按自己的车机调整。
+
+### 车机原生安装脚本
+
+编译出 `dvr-agent.jar` 后，把 `deploy/install.sh`、`deploy/boot.sh`、`deploy/run.sh`、`deploy/manifest`、`deploy/attach-loader.jar`、`deploy/dvr.png` 和 `dvr-agent.jar` 放到同一目录，在车机上用 root 执行：
+
+```sh
+sh install.sh --ssid "你的记录仪热点" --pass "你的热点密码"
+# 或者先只装文件，之后再写 /data/dvr-panel-agent/dvr.conf
+sh install.sh
+```
+
+脚本会备份旧文件，把插件安装到 `/data/dvr-panel-agent/`，并注册 `/data/vwhub/plugins/80-dvr-panel/{manifest,run.sh}`。重启车机后生效，或执行 `/bin/sh /data/dvr-panel-agent/boot.sh &` 立即注入。`--start` 可在安装后自动后台执行一次注入器。
+
+也可以只上传单文件 `deploy/install-dvr-native.sh` 到车机（已内置当前 `dvr-agent.jar`、`attach-loader.jar`、图标和启动脚本），直接执行：
+
+```sh
+sh install-dvr-native.sh --ssid "你的记录仪热点" --pass "你的热点密码"
+```
 
 ## 通用适配器与设置 schema
 
@@ -63,5 +83,5 @@ jar cfm agent/dvr-agent.jar agent/MANIFEST.MF -C agent/build/classes .
 - `main.go`、`dvr.html`：Web 端服务与页面
 - `agent/src/dvr/`：行车记录仪原生 HMI 插件源码
 - `agent/make-plugin-car.ps1`：插件图片生成脚本（运行前先把 `car-photo-wide-s.jpg` 放到 `agent/`）
-- `deploy/`：车机侧启动/注入脚本示例
+- `deploy/`：车机侧安装脚本 `install.sh`、单文件自包含版 `install-dvr-native.sh`、启动/注入脚本 `boot.sh`、`run.sh`、`manifest`、`attach-loader.jar` 和插件图标 `dvr.png`
 - `ref/ddpai-protocol.md`：记录仪 HTTP/TCP 接口调研记录

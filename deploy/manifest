@@ -1,5 +1,5 @@
-ID=dvr-agent
-NAME=VW HUB 原生应用
+ID=dvr-panel
+NAME=行车记录仪原生页面
 ENABLED=1
 TYPE=oneshot
 RUN=run.sh
