@@ -12,8 +12,8 @@
 
 ## 需要自己填写的占位符
 
-- `DDPAI_MINI3S_XXXX`：替换成你的记录仪热点 SSID（在 `agent/src/dvr/DvrClient.java`、`DvrPage.java`、`main.go` 和 `config.example.json` 中搜索）
-- `CHANGE_ME`：替换成你的记录仪热点密码（在 `agent/src/dvr/DvrClient.java` 和 `config.example.json` 中搜索）
+- `DDPAI_MINI3S_XXXX`：替换成你的记录仪热点 SSID（在 `agent/src/dvr/DdpaiClient.java`、`main.go` 和 `config.example.json` 中搜索；页面通过适配器 `ssidText()` 获取）
+- `CHANGE_ME`：替换成你的记录仪热点密码（在 `agent/src/dvr/DdpaiClient.java` 和 `config.example.json` 中搜索）
 
 配置文件示例见 `config.example.json`，实际部署时复制为 `config.json` 并修改；不要把真实密码提交回 Git。
 
@@ -37,6 +37,26 @@ jar cfm agent/dvr-agent.jar agent/MANIFEST.MF -C agent/build/classes .
 ```
 
 `agent/MANIFEST.MF` 已声明 `Premain-Class` / `Agent-Class`，用于挂载到 HMI 进程。部署脚本见 `deploy/`，通常需要把包、`dvr.png` 放到车机 `/data/dvr-panel-agent/` 并通过开机脚本或服务注入；注入后 HMI 重启才会加载新包。具体目录和重启方式请按自己的车机调整。
+
+## 通用适配器与设置 schema
+
+原生 HMI 页面只依赖 `agent/src/dvr/DvrAdapter.java`，不绑定具体品牌：
+
+- `DvrAdapter`：定义连接/断开热点、设备信息、文件列表、实时流、回放、照片、拍照/紧急录像、删除和设置读写等通用能力；共享模型 `Info`、`Lists`、`Photo`、`LiveStream`、`FilePlayer`、`SettingsSchema` 也在接口内。
+- `DdpaiClient`：盯盯拍 MINI3S 的当前参考实现（原 `DvrClient`）。品牌相关的 IP、热点连接脚本、CGI 路径、RTSP 流和 gstreamer 管线都集中在这里。
+- `DvrPage`：通用原生界面。设置页不写死字段，而是按 `fetchSettings()` 返回的 `SettingsSchema` 动态渲染：
+  - `toggle`：开关项，点击后在 `on/off` 间切换；
+  - `choice`：单选项，点击弹出选项列表；
+  - 每个 `SettingItem` 有 `key/label/type/value/options/hint`，显示值通过 `displayValue()` 映射；保存时调用 `saveSetting(key, value)`。
+
+### 新增其他品牌（例如海康威视）
+
+1. 新建 `XxxClient implements DvrAdapter`，按该品牌协议实现 `wifiConnect`、`fetchInfo`、`fetchLists`、`fetchSettings`、`saveSetting`、`createLiveStream`、`createFilePlayer`、`fetchPhoto`、`deleteEvent` 等方法。
+2. 在 `fetchSettings()` 中把该品牌支持的设置项组装成 `SettingsSchema`（不支持或未知的项直接不返回，页面自动隐藏）。
+3. 在 `saveSetting()` 中把通用 item key 映射到该品牌的实际接口字段和值类型。
+4. 修改 `DvrAdapter.create()` 返回新实现即可，`DvrPage` 不需要改品牌逻辑。
+
+> 不同品牌支持的设置项并不统一（录制声音、水印、分辨率、循环时长、灵敏度等只是概念通用），实际字段名、枚举值、接口和是否支持都要以对应适配器为准；多镜头、专属功能等扩展项可在自己的 schema 中增加。
 
 ## 目录
 

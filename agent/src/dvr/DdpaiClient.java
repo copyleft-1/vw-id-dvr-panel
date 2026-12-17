@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
  * 盯盯拍 MINI3S 真机接入：车机 wlan1 通过 wpa_supplicant 连接记录仪热点，
  * HTTP 走 193.168.0.1（记录仪 DHCP 网段为 193.168.0.0/24）。
  */
-final class DvrClient {
+final class DdpaiClient implements DvrAdapter {
     static final String HOST = "193.168.0.1";
     static final String SSID = "DDPAI_MINI3S_XXXX";
     static final String WIFI_SCRIPT_PATH = "/tmp/dvr-wifi.sh";
@@ -111,44 +111,19 @@ final class DvrClient {
             + "  echo \"STATE=${st:-DOWN}\"; exit 0 ;;\n"
             + "esac\n";
 
-    static final class Info {
-        String model = "DDPAI MINI3S";
-        String version = "";
-        String nickname = "";
-        long capacityKb;
-        long spareKb;
-    }
-
-    static final class Lists {
-        String[] normal = new String[0];
-        String[] event = new String[0];
-        String[] photo = new String[0];
-        java.util.Map<String, String> idxByName = new java.util.HashMap<String, String>();
-    }
-
-    static final class Settings {
-        boolean micOn = true;
-        boolean osdOn = true;
-        String imageQuality = "low";
-        String recordResolution = "1620P_1440P_1080P";
-        int gsensor = 25;
-        int parkGsensor = 50;
-        String resolutionLabel = "1080p";
-    }
-
     /** RTSP 实时流：车机 gst-launch 用 OMX 硬解 + videorate 抽帧，raw RGBA 通过 stdout 交给 HMI 绘制。 */
-    static final class LiveStream {
+    static final class LiveStreamImpl implements DvrAdapter.LiveStream {
         static final String URL = "rtsp://" + HOST + ":554/liveRTSP/av4";
         static final int WIDTH = 424;
         static final int HEIGHT = 240;
         static final int FPS = 6;
-        interface Sink { void onFrame(byte[] rgba, int w, int h); }
+        
 
         private volatile boolean running;
         private Process process;
         private Thread reader;
 
-        synchronized boolean start(final Sink sink) {
+        public synchronized boolean start(final DvrAdapter.LiveStream.Sink sink) {
             stop();
             running = true;
             try {
@@ -197,7 +172,7 @@ final class DvrClient {
             }
         }
 
-        synchronized void stop() {
+        public synchronized void stop() {
             boolean was = running || process != null;
             running = false;
             Process p = process;
@@ -208,20 +183,22 @@ final class DvrClient {
             if (was) DvrAgent.log("LIVE_GST_STOP");
         }
 
-        boolean isRunning() { return running && process != null; }
+        public boolean isRunning() { return running && process != null; }
+        public int width() { return WIDTH; }
+        public int height() { return HEIGHT; }
     }
 
-    private DvrClient() {}
+    DdpaiClient() {}
 
-    static String wifiConnect() {
+    public String wifiConnect() {
         return runWifiScript("connect", 50000);
     }
 
-    static String wifiDisconnect() {
+    public String wifiDisconnect() {
         return runWifiScript("disconnect", 10000);
     }
 
-    private static String runWifiScript(String arg, int timeoutMs) {
+    private String runWifiScript(String arg, int timeoutMs) {
         try {
             Files.write(Paths.get(WIFI_SCRIPT_PATH), WIFI_SCRIPT.getBytes(StandardCharsets.UTF_8));
             ProcessBuilder pb = new ProcessBuilder("sh", WIFI_SCRIPT_PATH, arg);
@@ -247,12 +224,12 @@ final class DvrClient {
         }
     }
 
-    static Info fetchInfo() throws Exception {
+    public DvrAdapter.Info fetchInfo() throws Exception {
         String resp = http("GET", "http://" + HOST + "/vcam/cmd.cgi?cmd=API_GetBaseInfo", null, null);
         DvrAgent.log("CAM_HTTP_INFO " + abbreviate(resp, 240));
         String data = extractDataString(resp);
         if (data == null) throw new IllegalStateException("bad base info response");
-        Info info = new Info();
+        DvrAdapter.Info info = new DvrAdapter.Info();
         String m = field(data, "model");
         String v = field(data, "version");
         if (m != null && m.length() > 0) info.model = m;
@@ -264,8 +241,8 @@ final class DvrClient {
         return info;
     }
 
-    static Lists fetchLists() throws Exception {
-        Lists lists = new Lists();
+    public DvrAdapter.Lists fetchLists() throws Exception {
+        DvrAdapter.Lists lists = new DvrAdapter.Lists();
         String sid = requestSessionId();
         if (sid == null) throw new IllegalStateException("no session id");
         String playBody = "{\"page\":0,\"count\":80,\"property\":\"Normal\",\"format\":\"all\",\"backward\":0,\"from\":0}";
@@ -291,7 +268,7 @@ final class DvrClient {
         return lists;
     }
 
-    static Settings fetchSettings() throws Exception {
+    public DvrAdapter.SettingsSchema fetchSettings() throws Exception {
         String body = "{\"keys\":["
                 + "{\"key\":\"mic_switch\"},{\"key\":\"osd_switch\"},"
                 + "{\"key\":\"record_resolution\"},{\"key\":\"image_quality\"},"
@@ -301,43 +278,85 @@ final class DvrClient {
         String data = extractDataString(resp);
         if (data == null) throw new IllegalStateException("bad settings response");
         DvrAgent.log("CAM_HTTP_SETTINGS " + abbreviate(data, 260));
-        Settings s = new Settings();
+
+        boolean micOn = true, osdOn = true;
+        String recordResolution = "1620P_1440P_1080P", imageQuality = "low";
+        int gsensor = 25, parkGsensor = 50;
         Matcher ms = Pattern.compile("\"key\"\\s*:\\s*\"([^\"]+)\"\\s*,\\s*\"value\"\\s*:\\s*\"([^\"]*)\"").matcher(data);
         while (ms.find()) {
             String k = ms.group(1), v = ms.group(2);
-            if ("mic_switch".equals(k)) s.micOn = "on".equalsIgnoreCase(v);
-            else if ("osd_switch".equals(k)) s.osdOn = "on".equalsIgnoreCase(v);
-            else if ("image_quality".equals(k) && v.length() > 0) s.imageQuality = v;
-            else if ("record_resolution".equals(k) && v.length() > 0) s.recordResolution = v;
+            if ("mic_switch".equals(k)) micOn = "on".equalsIgnoreCase(v);
+            else if ("osd_switch".equals(k)) osdOn = "on".equalsIgnoreCase(v);
+            else if ("image_quality".equals(k) && v.length() > 0) imageQuality = v;
+            else if ("record_resolution".equals(k) && v.length() > 0) recordResolution = v;
         }
         Matcher mi = Pattern.compile("\"key\"\\s*:\\s*\"([^\"]+)\"\\s*,\\s*\"value\"\\s*:\\s*(\\d+)").matcher(data);
         while (mi.find()) {
             String k = mi.group(1);
             int v;
             try { v = Integer.parseInt(mi.group(2)); } catch (Exception e) { continue; }
-            if ("gsensor_mode_100level".equals(k)) s.gsensor = v;
-            else if ("gsensor_mode_parking_100level".equals(k)) s.parkGsensor = v;
+            if ("gsensor_mode_100level".equals(k)) gsensor = v;
+            else if ("gsensor_mode_parking_100level".equals(k)) parkGsensor = v;
         }
-        s.resolutionLabel = labelFromSettings(s.recordResolution, s.imageQuality);
-        return s;
-    }
 
-    static String labelFromSettings(String recordResolution, String quality) {
+        DvrAdapter.SettingsSchema schema = new DvrAdapter.SettingsSchema();
+        schema.items.add(new DvrAdapter.SettingItem("mic_switch", "录制声音", "toggle",
+                micOn ? "on" : "off", "是否录制车内声音", null));
+        schema.items.add(new DvrAdapter.SettingItem("osd_switch", "录像水印", "toggle",
+                osdOn ? "on" : "off", "在画面中叠加时间/速度水印", null));
+
+        java.util.List<DvrAdapter.Option> resOpts = new java.util.ArrayList<DvrAdapter.Option>();
         String[] parts = (recordResolution == null ? "" : recordResolution).split("_");
-        int idx = "high".equalsIgnoreCase(quality) ? 0 : ("middle".equalsIgnoreCase(quality) ? 1 : 2);
-        if (parts.length == 0) return "1080p";
-        int i = Math.min(Math.max(0, idx), parts.length - 1);
-        String p = parts[i].trim();
-        return p.toLowerCase();
+        for (int i = 0; i < parts.length && i < 3; i++) {
+            String p = parts[i].trim();
+            if (p.length() == 0) continue;
+            String q = i == 0 ? "high" : (i == 1 ? "middle" : "low");
+            resOpts.add(new DvrAdapter.Option(p.toLowerCase(), q));
+        }
+        if (resOpts.isEmpty()) {
+            resOpts.add(new DvrAdapter.Option("1620p", "high"));
+            resOpts.add(new DvrAdapter.Option("1440p", "middle"));
+            resOpts.add(new DvrAdapter.Option("1080p", "low"));
+        }
+        String quality = "high".equalsIgnoreCase(imageQuality) ? "high"
+                : ("middle".equalsIgnoreCase(imageQuality) ? "middle" : "low");
+        schema.items.add(new DvrAdapter.SettingItem("resolution", "录像分辨率", "choice",
+                quality, "选择录像清晰度", resOpts));
+
+        java.util.List<DvrAdapter.Option> sensOpts = new java.util.ArrayList<DvrAdapter.Option>();
+        sensOpts.add(new DvrAdapter.Option("低", "25"));
+        sensOpts.add(new DvrAdapter.Option("中", "50"));
+        sensOpts.add(new DvrAdapter.Option("高", "75"));
+        String sens = gsensor <= 30 ? "25" : (gsensor <= 60 ? "50" : "75");
+        String park = parkGsensor <= 30 ? "25" : (parkGsensor <= 60 ? "50" : "75");
+        schema.items.add(new DvrAdapter.SettingItem("gsensor_mode_100level", "紧急录像灵敏度", "choice",
+                sens, "发生碰撞时自动紧急录像的灵敏度", sensOpts));
+        schema.items.add(new DvrAdapter.SettingItem("gsensor_mode_parking_100level", "停车监控灵敏度", "choice",
+                park, "停车监控灵敏度", sensOpts));
+        return schema;
     }
 
-    static String qualityForLabel(String label) {
-        if ("1620p".equalsIgnoreCase(label)) return "high";
-        if ("1440p".equalsIgnoreCase(label)) return "middle";
-        return "low";
+    public boolean saveSetting(String key, String value) {
+        if ("mic_switch".equals(key) || "osd_switch".equals(key)) return saveString(key, value);
+        if ("resolution".equals(key)) return saveString("image_quality", value);
+        if ("gsensor_mode_100level".equals(key) || "gsensor_mode_parking_100level".equals(key)) {
+            try { return saveInt(key, Integer.parseInt(value)); } catch (Exception e) { return false; }
+        }
+        return false;
     }
 
-    static boolean saveString(String key, String value) {
+    public String brandName() { return "DDPAI"; }
+    public String defaultModel() { return "DDPAI MINI3S"; }
+    public String ssidText() { return SSID; }
+    public DvrAdapter.LiveStream createLiveStream() { return new LiveStreamImpl(); }
+    public DvrAdapter.FilePlayer createFilePlayer() { return new FilePlayerImpl(); }
+    public int liveWidth() { return LiveStreamImpl.WIDTH; }
+    public int liveHeight() { return LiveStreamImpl.HEIGHT; }
+    public int fileWidth() { return FilePlayerImpl.WIDTH; }
+    public int fileHeight() { return FilePlayerImpl.HEIGHT; }
+    public int fileFps() { return FilePlayerImpl.FPS; }
+
+    private boolean saveString(String key, String value) {
         try {
             String body = "{\"string_params\":[{\"key\":\"" + key + "\",\"value\":\"" + value + "\"}]}";
             String resp = postJson("API_GeneralSave", body);
@@ -350,7 +369,7 @@ final class DvrClient {
         }
     }
 
-    static boolean saveInt(String key, int value) {
+    private boolean saveInt(String key, int value) {
         try {
             String body = "{\"int_params\":[{\"key\":\"" + key + "\",\"value\":" + value + "}]}";
             String resp = postJson("API_GeneralSave", body);
@@ -364,7 +383,7 @@ final class DvrClient {
     }
 
     /** 把当前实时预览帧保存为 JPEG（App 的“拍照”本质就是截取预览画面，MINI3S 没有可用的真机拍照 CGI）。 */
-    static String saveFrameJpeg(byte[] rgba, int w, int h) throws Exception {
+    public String saveFrameJpeg(byte[] rgba, int w, int h) throws Exception {
         if (rgba == null || rgba.length < w * h * 4) throw new IllegalArgumentException("no frame");
         final String dir = "/data/dvr-panel-agent/photos";
         File d = new File(dir);
@@ -385,11 +404,11 @@ final class DvrClient {
     }
 
     /** 文件回放：通过记录仪 HTTP 边下边播 mp4，gst 解复用/解码后按 6fps 输出 640x360 RGBA 帧。 */
-    static final class FilePlayer {
+    static final class FilePlayerImpl implements DvrAdapter.FilePlayer {
         static final int WIDTH = 640;
         static final int HEIGHT = 360;
         static final int FPS = 6;
-        interface Sink { void onFrame(byte[] rgba, int w, int h); void onEnd(); }
+        
 
         private volatile boolean running;
         private volatile boolean paused;
@@ -406,7 +425,7 @@ final class DvrClient {
             }
         }
 
-        synchronized boolean start(String name, final Sink sink) {
+        public synchronized boolean start(String name, final DvrAdapter.FilePlayer.Sink sink) {
             stop();
             running = true;
             paused = false;
@@ -462,7 +481,7 @@ final class DvrClient {
             }
         }
 
-        void setPaused(boolean pause) {
+        public void setPaused(boolean pause) {
             if (!running || process == null || paused == pause) return;
             paused = pause;
             String pf = pidFile;
@@ -475,7 +494,7 @@ final class DvrClient {
             }
         }
 
-        synchronized void stop() {
+        public synchronized void stop() {
             boolean was = running || process != null;
             running = false;
             if (paused) {
@@ -498,19 +517,16 @@ final class DvrClient {
             if (was) DvrAgent.log("PLAY_GST_STOP");
         }
 
-        boolean isRunning() { return running && process != null; }
-        boolean isPaused() { return paused; }
-    }
-
-    static final class Photo {
-        byte[] rgba;
-        int width;
-        int height;
+        public boolean isRunning() { return running && process != null; }
+        public boolean isPaused() { return paused; }
+        public int width() { return WIDTH; }
+        public int height() { return HEIGHT; }
+        public int fps() { return FPS; }
     }
 
     /** 通过 HTTP GET /<文件名> 读取 JPEG 并缩成 HMI 纹理可直接绘制的 RGBA。 */
-    static Photo fetchPhoto(String name, int maxW, int maxH) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(FilePlayer.urlFor(name)).openConnection();
+    public DvrAdapter.Photo fetchPhoto(String name, int maxW, int maxH) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(FilePlayerImpl.urlFor(name)).openConnection();
         conn.setConnectTimeout(5000);
         conn.setReadTimeout(15000);
         conn.setRequestMethod("GET");
@@ -550,7 +566,7 @@ final class DvrClient {
                 rgba[p + 3] = (byte) 255;
             }
         }
-        Photo photo = new Photo();
+        DvrAdapter.Photo photo = new DvrAdapter.Photo();
         photo.rgba = rgba;
         photo.width = dw;
         photo.height = dh;
@@ -558,7 +574,7 @@ final class DvrClient {
     }
 
     /** 尝试通过 APP_DeleteEvent 删除记录仪文件；不同固件参数格式不一致，逐个尝试常见格式。 */
-    static boolean deleteEvent(String index, String name) throws Exception {
+    public boolean deleteEvent(String index, String name) throws Exception {
         String sid = requestSessionId();
         if (sid == null) throw new IllegalStateException("no session id");
         String safe = name == null ? "" : name.replace("\\", "").replace("\"", "");
@@ -587,7 +603,7 @@ final class DvrClient {
     }
 
     /** 拍照：APP 拍照按钮。部分老固件会返回 0x77000045，界面会提示失败原因。 */
-    static boolean snapshot() {
+    public boolean snapshot() {
         try {
             String resp = postJson("API_CameraCapture", "");
             DvrAgent.log("CAM_SNAPSHOT " + abbreviate(resp, 140));
@@ -598,7 +614,7 @@ final class DvrClient {
         }
     }
 
-    static void setAppLive(boolean on) {
+    public void setAppLive(boolean on) {
         try {
             postJson("API_SetAppLiveState", "{\"switch\":\"" + (on ? "on" : "off") + "\"}");
         } catch (Throwable ignored) {}
@@ -739,3 +755,4 @@ final class DvrClient {
         return s.length() <= max ? s : s.substring(0, max) + "…";
     }
 }
+

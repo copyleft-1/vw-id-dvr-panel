@@ -122,11 +122,14 @@ final class DvrPage {
     private boolean playing;
     private int playPercent;
 
+    // 通用记录仪适配器（默认 DDPAI；其他品牌在 DvrAdapter.create() 中切换）
+    private final DvrAdapter dvr = DvrAdapter.create();
+
     // 回放/照片
-    private DvrClient.FilePlayer filePlayer;
+    private DvrAdapter.FilePlayer filePlayer;
     private volatile byte[] playFrame;
-    private volatile int playFrameW = DvrClient.FilePlayer.WIDTH;
-    private volatile int playFrameH = DvrClient.FilePlayer.HEIGHT;
+    private volatile int playFrameW = dvr.fileWidth();
+    private volatile int playFrameH = dvr.fileHeight();
     private volatile byte[] photoFrame;
     private volatile int photoFrameW;
     private volatile int photoFrameH;
@@ -142,11 +145,11 @@ final class DvrPage {
     private int photoGen;
     private TextArea playClockLabel;
     private TextArea playLoadingLabel;
-    private boolean overlayResolution;
+    private String overlayChoiceKey;
     private boolean overlayConnect;
     private String connError = "";
     private int connGen;
-    private String deviceModel = "DDPAI MINI3S";
+    private String deviceModel = dvr.defaultModel();
     private String deviceVersion = "";
     private long sdCapacityKb;
     private long sdSpareKb;
@@ -154,18 +157,16 @@ final class DvrPage {
     private String[] eventFiles = new String[0];
     private String[] photoFiles = new String[0];
     private final Map<String, String> fileIdx = new HashMap<String, String>();
-    private boolean soundOn;
-    private boolean watermarkOn = true;
-    private String resolution = "1080p";
-    private String loopTime = "10分钟";
-    private String eventSens = "中";
-    private String parkSens = "中";
+    // 设置项完全由 DvrAdapter.fetchSettings() 返回的 schema 驱动
+    private DvrAdapter.SettingsSchema settings = new DvrAdapter.SettingsSchema();
+    private String resolution = "—";
+    private String loopTime = "—";
 
     // 实时画面（RTSP -> gstreamer raw RGBA -> HMI ImageDrawable）
-    private DvrClient.LiveStream liveStream;
+    private DvrAdapter.LiveStream liveStream;
     private volatile byte[] liveFrame;
-    private volatile int liveFrameW = DvrClient.LiveStream.WIDTH;
-    private volatile int liveFrameH = DvrClient.LiveStream.HEIGHT;
+    private volatile int liveFrameW = dvr.liveWidth();
+    private volatile int liveFrameH = dvr.liveHeight();
     private volatile boolean liveFrameShown;
     private final List<WidgetModel> liveOverlayLabels = new ArrayList<>();
     private String actionMsg = "";
@@ -353,7 +354,7 @@ final class DvrPage {
         connecting = false;
         stopPlayback();
         stopLiveStream();
-        if (hadLink) NET.execute(() -> DvrClient.wifiDisconnect());
+        if (hadLink) NET.execute(() -> dvr.wifiDisconnect());
         long c0 = System.nanoTime();
         try {
             if (view.is_activated()) view.deActivate();
@@ -469,8 +470,8 @@ final class DvrPage {
                 apply();
                 return;
             }
-            if (overlayResolution) {
-                buildResolutionPopup();
+            if (overlayChoiceKey != null) {
+                buildChoicePopup();
                 apply();
                 return;
             }
@@ -518,7 +519,7 @@ final class DvrPage {
 
     private void buildHeader() {
         label("Title", "行车记录仪", 44, 16, 300, 50, 38, fg(), 0, 1, FONT_HEAD);
-        String sub = (connected ? deviceModel : "DDPAI MINI3S") + " · " + resolution + (connected ? " · 已连接" : " · 未连接");
+        String sub = (connected ? deviceModel : dvr.defaultModel()) + " · " + resolution + (connected ? " · 已连接" : " · 未连接");
         label("Sub", sub, 46, 64, 300, 28, 19, muted2(), 0);
 
         // 显式「返回应用列表」按钮：全屏覆盖层下系统 8 点主菜单图标无法置顶，给页面内可见入口
@@ -540,7 +541,7 @@ final class DvrPage {
                 if (tab == idx) return;
                 tab = idx;
                 selecting = false;
-                overlayResolution = false;
+                overlayChoiceKey = null;
                 if (connected) {
                     if (idx == 0) startLiveStream(); else stopLiveStream();
                 }
@@ -656,7 +657,7 @@ final class DvrPage {
     }
 
     private String ssidText() {
-        return "DDPAI_MINI3S_XXXX";
+        return dvr.ssidText();
     }
 
     private String storageSummary() {
@@ -679,47 +680,47 @@ final class DvrPage {
         final int gen = ++connGen;
         rebuild();
         NET.execute(() -> {
-            String wifi = DvrClient.wifiConnect();
+            String wifi = dvr.wifiConnect();
             DvrAgent.log("DVR_WIFI_RESULT " + wifi);
-            DvrClient.Info info = null;
-            DvrClient.Lists lists = null;
-            DvrClient.Settings settings = null;
+            DvrAdapter.Info info = null;
+            DvrAdapter.Lists lists = null;
+            DvrAdapter.SettingsSchema loadedSettings = null;
             if (wifi.startsWith("CONNECTED")) {
                 for (int attempt = 0; attempt < 3 && info == null; attempt++) {
                     try {
                         if (attempt > 0) Thread.sleep(800);
-                        info = DvrClient.fetchInfo();
+                        info = dvr.fetchInfo();
                     } catch (Throwable error) {
                         DvrAgent.log("DVR_INFO_ERR attempt=" + attempt + " " + error);
                     }
                 }
                 if (info != null) {
                     try {
-                        lists = DvrClient.fetchLists();
+                        lists = dvr.fetchLists();
                     } catch (Throwable error) {
                         DvrAgent.log("DVR_LIST_ERR " + error);
-                        lists = new DvrClient.Lists();
+                        lists = new DvrAdapter.Lists();
                     }
                     try {
-                        settings = DvrClient.fetchSettings();
+                        loadedSettings = dvr.fetchSettings();
                     } catch (Throwable error) {
                         DvrAgent.log("DVR_SETTINGS_ERR " + error);
                     }
                 }
             }
-            final DvrClient.Info fInfo = info;
-            final DvrClient.Lists fLists = lists;
-            final DvrClient.Settings fSettings = settings;
+            final DvrAdapter.Info fInfo = info;
+            final DvrAdapter.Lists fLists = lists;
+            final DvrAdapter.SettingsSchema fSettings = loadedSettings;
             final String wifiResult = wifi;
             DvrAgent.later(() -> {
                 if (gen != connGen || !connecting) {
-                    NET.execute(() -> DvrClient.wifiDisconnect());
+                    NET.execute(() -> dvr.wifiDisconnect());
                     return;
                 }
                 connecting = false;
                 if (fInfo == null) {
                     connected = false;
-                    NET.execute(() -> DvrClient.wifiDisconnect());
+                    NET.execute(() -> dvr.wifiDisconnect());
                     connError = wifiResult.startsWith("FAILED")
                             ? "连接记录仪热点失败，请确认记录仪已通电"
                             : "已连上热点，但读取记录仪接口失败";
@@ -741,13 +742,10 @@ final class DvrPage {
                     fileIdx.putAll(fLists.idxByName);
                 }
                 if (fSettings != null) {
-                    soundOn = fSettings.micOn;
-                    watermarkOn = fSettings.osdOn;
-                    resolution = fSettings.resolutionLabel;
-                    eventSens = sensLabel(fSettings.gsensor);
-                    parkSens = sensLabel(fSettings.parkGsensor);
-                    DvrAgent.log("DVR_SETTINGS_APPLIED sound=" + soundOn + " osd=" + watermarkOn
-                            + " res=" + resolution + " event=" + fSettings.gsensor + " park=" + fSettings.parkGsensor);
+                    settings = fSettings;
+                    DvrAdapter.SettingItem resItem = fSettings.find("resolution");
+                    resolution = resItem == null ? "—" : resItem.displayValue();
+                    DvrAgent.log("DVR_SETTINGS_APPLIED items=" + fSettings.items.size() + " res=" + resolution);
                 }
                 category = 0;
                 page = 0;
@@ -795,14 +793,14 @@ final class DvrPage {
         liveFrame = null;
         liveFrameShown = false;
         stopLiveStream();
-        if (hadLink) NET.execute(() -> DvrClient.wifiDisconnect());
+        if (hadLink) NET.execute(() -> dvr.wifiDisconnect());
         rebuild();
     }
 
     private void startLiveStream() {
         if (!connected) return;
         if (liveStream != null && liveStream.isRunning()) return;
-        if (liveStream == null) liveStream = new DvrClient.LiveStream();
+        if (liveStream == null) liveStream = dvr.createLiveStream();
         liveFrame = null;
         liveFrameShown = false;
         liveOverlayLabels.clear();
@@ -814,12 +812,12 @@ final class DvrPage {
             DvrAgent.later(() -> onLiveFrame());
         });
         DvrAgent.log("LIVE_STREAM_START ok=" + ok + " connected=" + connected);
-        if (ok) NET.execute(() -> DvrClient.setAppLive(true));
+        if (ok) NET.execute(() -> dvr.setAppLive(true));
     }
 
     private void stopLiveStream() {
         if (liveStream != null) liveStream.stop();
-        if (connected) NET.execute(() -> DvrClient.setAppLive(false));
+        if (connected) NET.execute(() -> dvr.setAppLive(false));
     }
 
     private void onLiveFrame() {
@@ -875,7 +873,7 @@ final class DvrPage {
         NET.execute(() -> {
             String msg;
             try {
-                String path = DvrClient.saveFrameJpeg(copy, fw, fh);
+                String path = dvr.saveFrameJpeg(copy, fw, fh);
                 String name = path.substring(path.lastIndexOf('/') + 1);
                 msg = "已保存截图 " + name + "（车机 /data/dvr-panel-agent/photos）";
             } catch (Throwable error) {
@@ -982,7 +980,7 @@ final class DvrPage {
                     String err = "";
                     for (String n : targets) {
                         try {
-                            if (DvrClient.deleteEvent(fileIdx.get(n), n)) done.add(n);
+                            if (dvr.deleteEvent(fileIdx.get(n), n)) done.add(n);
                             else err = "记录仪拒绝删除";
                         } catch (Throwable e) {
                             err = e.getMessage() == null ? e.toString() : e.getMessage();
@@ -1025,7 +1023,7 @@ final class DvrPage {
             String tag = up.endsWith(".JPG") ? "照片" : (category == 1 ? "紧急录像" : "▶ 录像");
             label("CardTag" + i, tag, x + 18, y + 16, cardW - 120, 28, 19, sel ? accentFg() : muted2(), 0);
             label("CardTime" + i, prettyTime(name), x + 18, y + cardH - 68, cardW - 36, 36, 26, sel ? accentFg() : fg(), 0, 1, FONT_BOLD);
-            String detail = up.endsWith(".JPG") ? "记录仪照片" : (resolution + " · " + loopTime);
+            String detail = up.endsWith(".JPG") ? "记录仪照片" : resolution;
             label("CardSub" + i, detail, x + 18, y + cardH - 32, cardW - 36, 22, 17, sel ? accentFg() : muted2(), 0);
             if (sel) label("CardChk" + i, "✓ 已选", x + cardW - 104, y + 16, 86, 28, 19, accentFg(), 2);
             addClickable("Card" + i, "", x, y, cardW, cardH, 16, fg(), 1, () -> {
@@ -1119,7 +1117,7 @@ final class DvrPage {
         final int gen = ++photoGen;
         NET.execute(() -> {
             try {
-                final DvrClient.Photo p = DvrClient.fetchPhoto(name, 960, 540);
+                final DvrAdapter.Photo p = dvr.fetchPhoto(name, 960, 540);
                 DvrAgent.log("DVR_PHOTO_OK " + name + " " + p.width + "x" + p.height);
                 DvrAgent.later(() -> {
                     if (gen != photoGen || playerIndex < 0) return;
@@ -1153,8 +1151,8 @@ final class DvrPage {
         lastClockText = "";
         playFrame = null;
         photoFrame = null;
-        if (filePlayer == null) filePlayer = new DvrClient.FilePlayer();
-        boolean ok = filePlayer.start(name, new DvrClient.FilePlayer.Sink() {
+        if (filePlayer == null) filePlayer = dvr.createFilePlayer();
+        boolean ok = filePlayer.start(name, new DvrAdapter.FilePlayer.Sink() {
             public void onFrame(byte[] rgba, int w, int h) {
                 if (gen != playGen) return;
                 playFrame = rgba;
@@ -1182,7 +1180,7 @@ final class DvrPage {
                 try { playLoadingLabel.set_visible(false); } catch (Throwable ignored) {}
             }
             int total = Math.max(1, playTotalSec);
-            double secsD = playFrames / (double) DvrClient.FilePlayer.FPS;
+            double secsD = playFrames / (double) dvr.fileFps();
             if (secsD > total) secsD = total;
             int secs = (int) secsD;
             int pct = (int) Math.min(100, Math.round(secsD * 100.0 / total));
@@ -1265,7 +1263,7 @@ final class DvrPage {
 
             int px = x0 + 40, pw = vw - 80, py = H - 138;
             addProgressLayer(px, py, pw, 8);
-            int shownSec = Math.min(playTotalSec, playFrames / DvrClient.FilePlayer.FPS);
+            int shownSec = Math.min(playTotalSec, playFrames / dvr.fileFps());
             lastClockText = fmtClock(shownSec) + " / " + fmtClock(playTotalSec);
             playClockLabel = label("Clock", lastClockText, px, py + 18, 360, 32, 22, muted(), 0);
         }
@@ -1297,7 +1295,7 @@ final class DvrPage {
     }
 
     // ---------- 设置 ----------
-    private void buildSettings() {
+private void buildSettings() {
         int x0 = 44, x1 = W - 44, bw = x1 - x0;
         int y0 = 112, y1 = H - 46;
         int infoH = 116, gap = 18;
@@ -1313,61 +1311,27 @@ final class DvrPage {
         addRR(x0 + 30, y0 + 56, cardW - 60, 2, 0, divider());
         addRR(rx + 30, y0 + 56, cardW - 60, 2, 0, divider());
 
-        int rows = 4;
-        int rowH = (cardH - 58 - 8) / rows;
+        // 设置项来自适配器 schema；日间模式是 HMI 页面本地主题开关，不属于记录仪设置。
+        final List<DvrAdapter.SettingItem> items = new ArrayList<DvrAdapter.SettingItem>(settings.items);
+        items.add(new DvrAdapter.SettingItem("__day", "日间模式", "toggle",
+                day ? "on" : "off", "页面日间/夜间主题", null));
 
-        // 左卡：录制声音 / 录像水印 / 日间模式 / 录像分辨率
-        boolean[] bools = {soundOn, watermarkOn, day};
-        String[] labels = {"录制声音", "录像水印", "日间模式"};
-        for (int i = 0; i < 3; i++) {
-            final int idx = i;
-            int ry = y0 + 58 + i * rowH;
-            label("SetRowL" + i, labels[i], x0 + 30, ry, cardW - 170, rowH, 25, fg(), 0);
-            drawToggle(x0 + cardW - 30 - 76, ry + rowH / 2 - 20, bools[i], () -> {
-                if (idx == 0) {
-                    soundOn = !soundOn;
-                    final boolean v = soundOn;
-                    if (connected) NET.execute(() -> DvrClient.saveString("mic_switch", v ? "on" : "off"));
-                } else if (idx == 1) {
-                    watermarkOn = !watermarkOn;
-                    final boolean v = watermarkOn;
-                    if (connected) NET.execute(() -> DvrClient.saveString("osd_switch", v ? "on" : "off"));
-                } else {
-                    day = !day;
-                }
-                rebuild();
-            }, "SetToggle" + i, x0 + 30, ry, cardW - 60, rowH);
+        int leftCount = Math.min(4, (items.size() + 1) / 2);
+        int rightCount = items.size() - leftCount;
+        int maxRows = Math.max(1, Math.max(leftCount, rightCount + 1));
+        int rowH = Math.min(86, (cardH - 58 - 8) / maxRows);
+
+        for (int i = 0; i < leftCount; i++) {
+            drawSettingRow(items.get(i), "SetL" + i, x0, y0 + 58 + i * rowH, cardW, rowH);
         }
-        int ry3 = y0 + 58 + 3 * rowH;
-        label("SetValL0", "录像分辨率", x0 + 30, ry3, cardW - 240, rowH, 25, fg(), 0);
-        drawChoice("SetValV0", resolution + "  ›", x0 + cardW - 30 - 190, ry3 + rowH / 2 - 22, 190, 44, () -> {
-            overlayResolution = true;
-            rebuild();
-        });
+        for (int i = 0; i < rightCount; i++) {
+            drawSettingRow(items.get(leftCount + i), "SetR" + i, rx, y0 + 58 + i * rowH, cardW, rowH);
+        }
 
-        // 右卡：循环录像时长 / 紧急灵敏度 / 停车灵敏度 / 设备状态
-        label("SetValL1", "循环录像时长", rx + 30, y0 + 58, cardW - 240, rowH, 25, fg(), 0);
-        drawChoice("SetValV1", loopTime + "  ›", rx + cardW - 30 - 190, y0 + 58 + rowH / 2 - 22, 190, 44, () -> {
-            loopTime = cycle(loopTime, new String[]{"3分钟", "5分钟", "10分钟"});
-            rebuild();
-        });
-        label("SetValL2", "紧急录像灵敏度", rx + 30, y0 + 58 + rowH, cardW - 240, rowH, 25, fg(), 0);
-        drawChoice("SetValV2", eventSens + "  ›", rx + cardW - 30 - 190, y0 + 58 + rowH + rowH / 2 - 22, 190, 44, () -> {
-            eventSens = cycle(eventSens, new String[]{"低", "中", "高"});
-            final int v = sensValue(eventSens);
-            if (connected) NET.execute(() -> DvrClient.saveInt("gsensor_mode_100level", v));
-            rebuild();
-        });
-        label("SetValL3", "停车监控灵敏度", rx + 30, y0 + 58 + 2 * rowH, cardW - 240, rowH, 25, fg(), 0);
-        drawChoice("SetValV3", parkSens + "  ›", rx + cardW - 30 - 190, y0 + 58 + 2 * rowH + rowH / 2 - 22, 190, 44, () -> {
-            parkSens = cycle(parkSens, new String[]{"低", "中", "高"});
-            final int v = sensValue(parkSens);
-            if (connected) NET.execute(() -> DvrClient.saveInt("gsensor_mode_parking_100level", v));
-            rebuild();
-        });
-        label("SetInfoL", "设备状态", rx + 30, y0 + 58 + 3 * rowH, cardW - 240, rowH, 25, fg(), 0);
-        addCircle(rx + cardW - 30 - 88, y0 + 58 + 3 * rowH + rowH / 2, 5, connected ? green() : muted2());
-        label("SetInfoV", connected ? "正常" : "未连接", rx + cardW - 30 - 76, y0 + 58 + 3 * rowH, 76, rowH, 23, muted(), 0);
+        int statusY = y0 + 58 + rightCount * rowH;
+        label("SetInfoL", "设备状态", rx + 30, statusY, cardW - 240, rowH, 25, fg(), 0);
+        addCircle(rx + cardW - 30 - 88, statusY + rowH / 2, 5, connected ? green() : muted2());
+        label("SetInfoV", connected ? "正常" : "未连接", rx + cardW - 30 - 76, statusY, 76, rowH, 23, muted(), 0);
 
         // 底部存储卡信息
         addRR(x0, infoY, bw, infoH, 28, card());
@@ -1377,7 +1341,31 @@ final class DvrPage {
                 x0 + 30, infoY + 44, 620, 34, 26, hasStore ? fg() : muted2(), 0, 1, FONT_BOLD);
         label("Info3", "软件版本 0.5.8 · 记录仪固件 " + (deviceVersion.isEmpty() ? "—" : deviceVersion),
                 x0 + 30, infoY + 80, 620, 24, 18, muted2(), 0);
-        label("Info4", "视频分段 " + loopTime + " · " + resolution, x0 + bw - 420, infoY + 78, 390, 26, 18, muted2(), 2);
+        label("Info4", "录像分辨率 " + resolution, x0 + bw - 420, infoY + 78, 390, 26, 18, muted2(), 2);
+    }
+
+    private void drawSettingRow(final DvrAdapter.SettingItem item, String id, int cx, int ry, int cardW, int rowH) {
+        if (item.isToggle()) {
+            final boolean on = "on".equalsIgnoreCase(item.value);
+            label(id + "L", item.label, cx + 30, ry, cardW - 170, rowH, 25, fg(), 0);
+            drawToggle(cx + cardW - 30 - 76, ry + rowH / 2 - 20, on, () -> {
+                if ("__day".equals(item.key)) {
+                    day = !day;
+                } else {
+                    item.value = on ? "off" : "on";
+                    final String v = item.value;
+                    if (connected) NET.execute(() -> dvr.saveSetting(item.key, v));
+                }
+                rebuild();
+            }, id + "T", cx + 30, ry, cardW - 60, rowH);
+        } else if (item.isChoice()) {
+            label(id + "L", item.label, cx + 30, ry, cardW - 240, rowH, 25, fg(), 0);
+            drawChoice(id + "V", item.displayValue() + "  ›", cx + cardW - 30 - 190,
+                    ry + rowH / 2 - 22, 190, 44, () -> {
+                        overlayChoiceKey = item.key;
+                        rebuild();
+                    });
+        }
     }
 
     private void drawToggle(int x, int y, boolean on, Runnable action, String id, int hx, int hy, int hw, int hh) {
@@ -1416,32 +1404,36 @@ final class DvrPage {
                 this::confirmConnect, FONT_BOLD);
     }
 
-    private void buildResolutionPopup() {
-        int bw = 480, bh = 356;
+private void buildChoicePopup() {
+        final DvrAdapter.SettingItem item = settings.find(overlayChoiceKey);
+        if (item == null || item.options.isEmpty()) {
+            overlayChoiceKey = null;
+            rebuild();
+            return;
+        }
+        int n = item.options.size();
+        int bw = 480, bh = 98 + n * 66 + 60;
         int bx = (W - bw) / 2, by = (H - bh) / 2;
         addRR(bx, by, bw, bh, 28, card());
-        label("PopupTitle", "录像分辨率", bx + 30, by + 22, bw - 60, 40, 30, fg(), 0, 1, FONT_BOLD);
-        label("PopupSub", "选择录像清晰度", bx + 30, by + 60, bw - 60, 26, 18, muted2(), 0);
-        String[] opts = {"1620p", "1440p", "1080p"};
-        for (int i = 0; i < opts.length; i++) {
-            final String opt = opts[i];
+        label("PopupTitle", item.label, bx + 30, by + 22, bw - 60, 40, 30, fg(), 0, 1, FONT_BOLD);
+        label("PopupSub", item.hint.isEmpty() ? "请选择" : item.hint, bx + 30, by + 60, bw - 60, 26, 18, muted2(), 0);
+        for (int i = 0; i < n; i++) {
+            final DvrAdapter.Option opt = item.options.get(i);
             int oy = by + 98 + i * 66;
-            boolean sel = opt.equals(resolution);
+            boolean sel = opt.value.equals(item.value);
             addRR(bx + 30, oy, bw - 60, 54, 27, sel ? accent() : tile());
-            addClickable("Res" + i, opt + (sel ? "  · 当前" : ""), bx + 30, oy, bw - 60, 54, 23,
+            addClickable("Opt" + i, opt.label + (sel ? "  · 当前" : ""), bx + 30, oy, bw - 60, 54, 23,
                     sel ? accentFg() : fg(), 1, () -> {
-                        resolution = opt;
-                        overlayResolution = false;
-                        if (connected) {
-                            final String q = DvrClient.qualityForLabel(opt);
-                            NET.execute(() -> DvrClient.saveString("image_quality", q));
-                        }
+                        item.value = opt.value;
+                        overlayChoiceKey = null;
+                        if ("resolution".equals(item.key)) resolution = item.displayValue();
+                        if (connected && !"__day".equals(item.key)) NET.execute(() -> dvr.saveSetting(item.key, opt.value));
                         rebuild();
                     }, sel ? FONT_BOLD : FONT);
         }
         addRR(bx + bw - 30 - 104, by + bh - 54, 104, 42, 21, tile());
         addClickable("PopupCancel", "取消", bx + bw - 30 - 104, by + bh - 54, 104, 42, 21, fg(), 1, () -> {
-            overlayResolution = false; rebuild();
+            overlayChoiceKey = null; rebuild();
         });
     }
 
@@ -1816,3 +1808,4 @@ final class DvrPage {
         return new Color(new Color4b(r, g, b));
     }
 }
+
