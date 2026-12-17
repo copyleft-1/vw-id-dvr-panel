@@ -42,17 +42,9 @@ public final class DvrAgent {
     private static final String APP = "DvrPanel";
     private static final String TITLE = "行车记录仪";
     private static final String INTENT = APP + "Open";
-    private static final String CIO2 = "PluginManagerAction";
-    private static final String APP2 = "PluginManager";
-    private static final String TITLE2 = "VW HUB";
-    private static final String INTENT2 = APP2 + "Open";
     private static final AppDefinition DEFINITION = new AppDefinition.EmptyAppDefinition() {
         public String getAppName() { return APP; }
         public String getAppInstanceName() { return APP; }
-    };
-    private static final AppDefinition DEFINITION2 = new AppDefinition.EmptyAppDefinition() {
-        public String getAppName() { return APP2; }
-        public String getAppInstanceName() { return APP2; }
     };
     private static final ScheduledExecutorService WORKERS = Executors.newScheduledThreadPool(1, r -> {
         Thread t = new Thread(r, "DvrPanel");
@@ -60,9 +52,7 @@ public final class DvrAgent {
         return t;
     });
     private static ContentInformationObject entry;
-    private static ContentInformationObject entry2;
     private static DvrPage page;
-    private static PluginPage pluginPage;
     private static KeyAdapter homeKeyListener;
     private static boolean watchdogStarted;
     private static java.util.concurrent.ScheduledFuture<?> yieldGuard;
@@ -111,7 +101,6 @@ public final class DvrAgent {
             case "status": return status();
             case "cleanup": return cleanup();
             case "open": openPage(); return "OPEN_OK mounted=" + (page != null && page.isMounted());
-            case "openplugins": openPluginPage(); return "PLUGIN_OPEN_OK mounted=" + (pluginPage != null && pluginPage.isMounted());
             case "scanborder": scanBorderAsync(); return "BORDER_SCAN_STARTED";
             default: throw new IllegalArgumentException("Unknown operation " + op);
         }
@@ -125,11 +114,8 @@ public final class DvrAgent {
         Path icon = Paths.get(jar).resolveSibling("dvr.png");
         baseDir = Paths.get(jar).toAbsolutePath().getParent().toString();
         if (!Files.isRegularFile(icon)) throw new IllegalStateException("DVR icon is missing");
-        Path icon2 = Paths.get(jar).resolveSibling("plugin-manager.png");
-        if (!Files.isRegularFile(icon2)) throw new IllegalStateException("Plugin manager icon is missing");
         String iconUri = icon.toUri().toASCIIString();
-        String iconUri2 = icon2.toUri().toASCIIString();
-        if (entry != null && entry.isRegistered() && entry2 != null && entry2.isRegistered()) return verify(filter, iconUri, iconUri2);
+        if (entry != null && entry.isRegistered()) return verify(filter, iconUri);
         if (entry == null && find(dictionary.getCioIntents(ACTION), INTENT) != null) throw new IllegalStateException("Intent already registered");
         if (entry == null) {
             entry = service(AppFrameworkCioFactory.class).createCio(DEFINITION)
@@ -146,22 +132,7 @@ public final class DvrAgent {
             entry.setAvailable(true);
             entry.setVisible(true);
         }
-        if (entry2 == null) {
-            entry2 = service(AppFrameworkCioFactory.class).createCio(DEFINITION2)
-                    .setCioName(CIO2).setCioIntentName(INTENT2)
-                    .register(ACTION, USAGE, new CioExecutor() {
-                        public boolean onCioIntentRegistration(ContentInformationObject cio) { return false; }
-                        public void execute(ContentInformationObject cio, CioActionParameters parameters) {
-                            log("PLUGIN_MENU_ACTION id=" + cio.getCioIntentId());
-                            openPluginPage();
-                        }
-                    });
-            entry2.setCustomTextOfVisualization(TITLE2);
-            entry2.setCustomDynamicImage(new org.dsi.ifc.global.ResourceLocator(iconUri2));
-            entry2.setAvailable(true);
-            entry2.setVisible(true);
-        }
-        String result = verify(filter, iconUri, iconUri2);
+        String result = verify(filter, iconUri);
         startHomeKeyListener();
         // 不启用 watchdog：HMI 自己切主菜单/设置向导时由 HMI 接管屏幕，避免把页面反复顶回来
         return result;
@@ -172,13 +143,11 @@ public final class DvrAgent {
         if (yieldGuard != null) return;
         yieldGuard = WORKERS.scheduleWithFixedDelay(() -> {
             final DvrPage dvr = page;
-            final PluginPage plugin = pluginPage;
-            if (dvr == null && plugin == null) return;
+            if (dvr == null) return;
             try {
                 FutureTask<Boolean> task = new FutureTask<>(() -> {
                     boolean active = radarOverlayVisible();
-                    if (dvr != null) dvr.setYielded(active);
-                    if (plugin != null) plugin.setYielded(active);
+                    dvr.setYielded(active);
                     return active;
                 });
                 ((Invoker) service(FrameworkEventDispatcher.class)).invoke(task);
@@ -241,12 +210,10 @@ public final class DvrAgent {
         watchdogStarted = true;
         WORKERS.scheduleWithFixedDelay(() -> {
             final DvrPage dvr = page;
-            final PluginPage plugin = pluginPage;
-            if (dvr == null && plugin == null) return;
+            if (dvr == null) return;
             try {
                 FutureTask<String> task = new FutureTask<>(() -> {
-                    if (dvr != null) dvr.ensureOnTop();
-                    if (plugin != null) plugin.ensureOnTop();
+                    dvr.ensureOnTop();
                     return "OK";
                 });
                 ((Invoker) service(FrameworkEventDispatcher.class)).invoke(task);
@@ -278,14 +245,10 @@ public final class DvrAgent {
     }
 
     private static void onSystemKey(int key, String action) {
-        if (page == null && pluginPage == null) return;
+        if (page == null) return;
         log("SYSTEM_KEY " + action + " key=" + key);
         try {
             later(() -> {
-                if (pluginPage != null) {
-                    try { pluginPage.close(); } catch (Throwable error) { log("HOMEKEY_CLOSE_ERROR " + error); }
-                    pluginPage = null;
-                }
                 if (page != null) {
                     try { page.close(); } catch (Throwable error) { log("HOMEKEY_CLOSE_ERROR " + error); }
                     page = null;
@@ -296,46 +259,37 @@ public final class DvrAgent {
         }
     }
 
-    private static String verify(String filter, String iconUri, String iconUri2) {
+    private static String verify(String filter, String iconUri) {
         CioIntent[] intents = service(CioDictionary.class).getCioIntentsByFilter(filter);
         CioIntent dvr = find(intents, INTENT);
         if (dvr == null || entry == null || dvr.getCioIntentId() != entry.getCioIntentId()
                 || !dvr.isVisible() || !dvr.isAvailable())
             throw new IllegalStateException("DVR entry missing from active grid");
-        CioIntent plugin = find(intents, INTENT2);
-        if (plugin == null || entry2 == null || plugin.getCioIntentId() != entry2.getCioIntentId()
-                || !plugin.isVisible() || !plugin.isAvailable())
-            throw new IllegalStateException("Plugin manager entry missing from active grid");
-        return "MENU_REGISTERED id=" + entry.getCioIntentId() + " id2=" + entry2.getCioIntentId()
-                + " filter=" + filter + " icon=" + (iconUri != null) + " icon2=" + (iconUri2 != null);
+        return "MENU_REGISTERED id=" + entry.getCioIntentId()
+                + " filter=" + filter + " icon=" + (iconUri != null);
     }
 
     private static String status() {
         CioIntent[] intents = service(CioDictionary.class).getCioIntentsByFilter(gridFilter());
         boolean inGrid = find(intents, INTENT) != null;
-        boolean inGrid2 = find(intents, INTENT2) != null;
-        return "STATUS owned=" + (entry != null && entry.isRegistered()) + " owned2=" + (entry2 != null && entry2.isRegistered())
-                + " grid=" + inGrid + " grid2=" + inGrid2
-                + " page=" + (page != null && page.isMounted()) + " pluginPage=" + (pluginPage != null && pluginPage.isMounted());
+        return "STATUS owned=" + (entry != null && entry.isRegistered())
+                + " grid=" + inGrid
+                + " page=" + (page != null && page.isMounted());
     }
 
     private static String cleanup() {
         if (page != null) { page.close(); page = null; }
-        if (pluginPage != null) { pluginPage.close(); pluginPage = null; }
         if (entry != null && entry.isRegistered()) entry.unregister();
-        if (entry2 != null && entry2.isRegistered()) entry2.unregister();
         CioIntent[] remaining = service(CioDictionary.class).getCioIntents(ACTION);
-        if (find(remaining, INTENT) != null || find(remaining, INTENT2) != null)
-            throw new IllegalStateException("Entries still registered");
+        if (find(remaining, INTENT) != null)
+            throw new IllegalStateException("Entry still registered");
         entry = null;
-        entry2 = null;
         return "CLEAN menu=absent page=closed";
     }
 
     private static void openPage() {
         startHomeKeyListener();
         startYieldGuard();
-        if (pluginPage != null) { pluginPage.close(); pluginPage = null; }
         if (page != null) {
             if (page.isAttached()) return;
             page = null;
@@ -345,22 +299,6 @@ public final class DvrAgent {
         } catch (Throwable error) {
             page = null;
             log("PAGE_ERROR " + error);
-        }
-    }
-
-    private static void openPluginPage() {
-        startHomeKeyListener();
-        startYieldGuard();
-        if (page != null) { page.close(); page = null; }
-        if (pluginPage != null) {
-            if (pluginPage.isAttached()) return;
-            pluginPage = null;
-        }
-        try {
-            pluginPage = PluginPage.open(stage());
-        } catch (Throwable error) {
-            pluginPage = null;
-            log("PLUGIN_PAGE_ERROR " + error);
         }
     }
     private static Container stage() {

@@ -1,9 +1,12 @@
-# VW HUB / 行车记录仪（dvr-panel）
+# 行车记录仪（dvr-panel）
 
 两个部分：
 
-1. **Web 预览端**（根目录 `main.go`、`dvr.html`）：仿三入口布局的本地记录仪面板（端口 8090），包含实时画面、文件、设置和模拟数据源。
-2. **车机原生 HMI 插件**（`agent/src/dvr/`）：通过 Java agent 注入 HMI JVM，在应用网格中注册「行车记录仪」和「VW HUB」原生页面。VW HUB 页面内嵌本地操作功能（车辆状态、极智灯光、插件开关等）。
+1. **Web 预览端**（根目录 `main.go`、`dvr.html`）：本地记录仪面板（端口 8090），包含实时画面、文件列表和设置页面。
+2. **车机原生 HMI 插件**（`agent/src/dvr/`）：通过 Java agent 注入 HMI JVM，在应用网格中注册「行车记录仪」原生页面，负责连接记录仪热点、实时流预览、文件回放、照片和设置。
+
+> VW HUB 原生页面已经拆分到独立项目 **vw-id-vwhub**（`native-agent/`）；本仓库只保留行车记录仪，不再依赖 VW HUB 页面代码。
+> VW HUB 的网页版控制台是独立项目 **vw-id-lamp-panel**。
 
 使用前请先阅读 [DISCLAIMER.md](DISCLAIMER.md)。**本仓库不包含原厂 `hmi.jar`、`osgi.jar`、固件或车辆私有数据，部署需要自己在车机上完成并自行承担风险。**
 
@@ -33,12 +36,12 @@ javac --release 8 -encoding UTF-8 -cp "hmi.jar;osgi.jar" -d agent/build/classes 
 jar cfm agent/dvr-agent.jar agent/MANIFEST.MF -C agent/build/classes .
 ```
 
-`agent/MANIFEST.MF` 已声明 `Premain-Class` / `Agent-Class`，用于挂载到 HMI 进程。部署脚本见 `deploy/`，通常需要把包放到车机 `/data/dvr-panel-agent/` 并通过开机脚本或服务注入；注入后 HMI 重启才会加载新包。具体目录和重启方式请按自己的车机调整。
+`agent/MANIFEST.MF` 已声明 `Premain-Class` / `Agent-Class`，用于挂载到 HMI 进程。部署脚本见 `deploy/`，通常需要把包、`dvr.png` 放到车机 `/data/dvr-panel-agent/` 并通过开机脚本或服务注入；注入后 HMI 重启才会加载新包。具体目录和重启方式请按自己的车机调整。
 
 ## 目录
 
 - `main.go`、`dvr.html`：Web 端服务与页面
-- `agent/src/dvr/`：原生 HMI 插件源码
-- `agent/make-plugin-*.ps1`：插件图片生成脚本（运行前先把 `car-photo-wide-s.jpg` 放到 `agent/`）
+- `agent/src/dvr/`：行车记录仪原生 HMI 插件源码
+- `agent/make-plugin-car.ps1`：插件图片生成脚本（运行前先把 `car-photo-wide-s.jpg` 放到 `agent/`）
 - `deploy/`：车机侧启动/注入脚本示例
 - `ref/ddpai-protocol.md`：记录仪 HTTP/TCP 接口调研记录
