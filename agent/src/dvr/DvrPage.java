@@ -251,6 +251,9 @@ final class DvrPage {
         rebuild();
         TIMER.scheduleWithFixedDelay(() -> {
             try {
+                if (!attached) return;
+                // 页面被新版 agent 热更新摘掉后，旧页面的定时器自行关闭退出
+                if (!isAttached()) { try { close(); } catch (Throwable ignored) {} return; }
                 if (refreshAccent()) DvrAgent.later(this::rebuild);
             } catch (Throwable ignored) {}
         }, 5, 5, TimeUnit.SECONDS);
