@@ -18,6 +18,7 @@ import de.vw.mib.widgets.Button;
 import de.vw.mib.widgets.Container;
 import de.vw.mib.widgets.TextArea;
 import de.vw.mib.widgets.View;
+import de.vw.mib.widgets.WindowWidget;
 import de.vw.mib.widgets.controller.DefaultPushButtonController;
 import de.vw.mib.widgets.controller.DefaultViewController;
 import de.vw.mib.widgets.controller.WidgetController;
@@ -46,6 +47,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -77,7 +79,8 @@ final class DvrPage {
     private Color tile() { return day ? color(232, 234, 238) : color(40, 40, 40); }
     private Color tileHi() { return day ? color(214, 218, 224) : color(54, 54, 56); }
     private Color divider() { return day ? color(224, 227, 232) : color(42, 42, 44); }
-    private Color screenBg() { return day ? color(20, 22, 26) : color(10, 11, 13); }
+    private Color screenBg() { return day ? color(214, 218, 224) : color(10, 11, 13); }
+    private Color overlayBg() { return day ? color(255, 255, 255) : color(26, 26, 26); }
     private Color fg() { return day ? color(24, 26, 30) : color(245, 245, 247); }
     private Color muted() { return day ? color(94, 100, 108) : color(176, 176, 181); }
     private Color muted2() { return day ? color(128, 134, 144) : color(126, 126, 131); }
@@ -121,6 +124,8 @@ final class DvrPage {
     private int playerIndex = -1;
     private boolean playing;
     private int playPercent;
+    private boolean playFullscreen;
+    private boolean liveFullscreen;
 
     // 通用记录仪适配器（默认 DDPAI；其他品牌在 DvrAdapter.create() 中切换）
     private final DvrAdapter dvr = DvrAdapter.create();
@@ -128,6 +133,10 @@ final class DvrPage {
     // 回放/照片
     private DvrAdapter.FilePlayer filePlayer;
     private volatile byte[] playFrame;
+    private final Object playFrameLock = new Object();
+    private byte[] playPendingFrame;
+    private int playPendingW, playPendingH;
+    private boolean playFramePending, playFramePostQueued;
     private volatile int playFrameW = dvr.fileWidth();
     private volatile int playFrameH = dvr.fileHeight();
     private volatile byte[] photoFrame;
@@ -138,6 +147,7 @@ final class DvrPage {
     private String playError = "";
     private boolean playEnded;
     private int playFrames;
+    private long playUiStartMs;
     private int playTotalSec = 60;
     private int lastClockSec = -1;
     private String lastClockText = "";
@@ -167,13 +177,20 @@ final class DvrPage {
     private volatile byte[] liveFrame;
     private volatile int liveFrameW = dvr.liveWidth();
     private volatile int liveFrameH = dvr.liveHeight();
-    private volatile boolean liveFrameShown;
+    private boolean liveFrameShown;
+    private final Object liveLock = new Object();
+    private long liveFrameSeq;
+    private long livePaintSeq;
+    private byte[] livePaintBuf;
+    private byte[] livePaintSpare;
+    private long liveLastPostNs;
+    private final AtomicBoolean liveUiPosted = new AtomicBoolean(false);
     private final List<WidgetModel> liveOverlayLabels = new ArrayList<>();
     private String actionMsg = "";
     private int actionGen;
     private int livePaints;
     private long liveLastPaintLog;
-    private static final AtomicLong LIVE_IMAGE_ID = new AtomicLong(1);
+    private static final AtomicLong LIVE_IMAGE_ID = new AtomicLong(31_000_000L);
 
     // 演示数据
     private static final String[] NORMAL = {
@@ -192,6 +209,7 @@ final class DvrPage {
     };
 
     private DvrPage(Container stage) {
+        this.day = isSystemDayMode();
         this.stage = stage;
         this.host = (Container) stage.getScreen();
         Container mainBar = DvrAgent.findNamed((Container) stage.getScreen(), "ScreenAreaMainBar", 6);
@@ -216,7 +234,15 @@ final class DvrPage {
                 int type = touchEvent.getType();
                 if (type == TouchEvent.PRESS || type == TouchEvent.RELEASE)
                     DvrAgent.log("D_TOUCH type=" + type + " x=" + touchEvent.getX() + " y=" + touchEvent.getY());
-                super.consumeTouchEvent(touchEvent);
+                boolean childConsumed = super.consumeTouchEvent(touchEvent);
+                // 顶部短横属于系统通知抽屉：这一区域没有点到本页控件时不要抢占触摸，
+                // 否则会打断 SYSTEM_CONTROLCENTER_MAIN 的下拉并发手势。
+                if (!childConsumed && type == TouchEvent.PRESS
+                        && touchEvent.getY() <= 70
+                        && touchEvent.getX() >= 650 && touchEvent.getX() <= 1150) {
+                    DvrAgent.log("D_TOUCH_PASS_HANDLE x=" + touchEvent.getX() + " y=" + touchEvent.getY());
+                    return false;
+                }
                 return view.is_activated();
             }
         });
@@ -240,7 +266,54 @@ final class DvrPage {
                           Rectangle clip, Rectangle bounds, boolean enabled, float alpha, int mode) {}
     }
 
-    private static View createDockHome(int x, int y, int w, int h, Runnable action) {
+    /** 左侧主菜单按钮上的 8 个小点，保持和原厂主菜单入口一致的外观。 */
+    private static final class DockHomeUI implements WidgetUI {
+        private final DvrPage page;
+        private WidgetModel widget;
+        private RectangleDrawable rect;
+        private RoundRectCache roundCache;
+        DockHomeUI(DvrPage page) { this.page = page; }
+        public void init() {}
+        public void deInit() {
+            try { if (rect != null) rect.dispose(); } catch (Throwable ignored) {}
+            if (roundCache != null) roundCache.clear();
+            rect = null;
+            roundCache = null;
+        }
+        public WidgetModel getWidget() { return widget; }
+        public void setWidget(WidgetModel widget) { this.widget = widget; }
+        public void paint(Graphics3D g3d, de.vw.mib.widgets.models.ViewModel viewModel, WidgetModel w,
+                          Rectangle clip, Rectangle bounds, boolean enabled, float alpha, int mode) {
+            try {
+                // 通知中心/控制中心展开时完全让位，不绘制 8 点遮住原厂的关闭叉号
+                if (page != null && isControlCenterOpen(page.host)) return;
+                DrawableManager dm = g3d.getDrawableManager();
+                // 左侧栏遮罩：夜间黑色，日间跟随系统左侧浅色卡片
+                if (rect == null) rect = dm.createRectangleDrawable();
+                boolean systemDay = isSystemDayMode();
+                rect.setColor(systemDay ? new Color4b(242, 242, 242, 255) : new Color4b(0, 0, 0, 255));
+                rect.set(0, 0, w.get_width(), w.get_height());
+                rect.draw();
+                if (roundCache == null) roundCache = new RoundRectCache();
+                try { g3d.setBlendingEnabled(true); } catch (Throwable ignored) {}
+                int dot = 11, gapX = 6, gapY = 6, cols = 4, rows = 2;
+                int totalW = cols * dot + (cols - 1) * gapX;
+                int totalH = rows * dot + (rows - 1) * gapY;
+                int left = 97 - totalW / 2;
+                int top = 65 - totalH / 2;
+                int rgb = page == null ? 0xECECEC : page.accentRgb;
+                int rr = (rgb >> 16) & 255, gg = (rgb >> 8) & 255, bb = rgb & 255;
+                for (int r = 0; r < rows; r++) {
+                    for (int c = 0; c < cols; c++) {
+                        // 原厂主菜单是圆角小方点，4×2 紧凑排列，不是圆点
+                        roundCache.draw(dm, left + c * (dot + gapX), top + r * (dot + gapY), dot, dot, 2, rr, gg, bb);
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private static View createDockHome(int x, int y, int w, int h, Container host, DvrPage page, Runnable action) {
         ViewParams params = geometry(new ViewParams(), x, y, w, h);
         params.colorBackground = new Color(new Color4b(0, 0, 0, 0));
         params.backgroundType = 1;
@@ -249,18 +322,25 @@ final class DvrPage {
         params.touchForwardingMode = 0;
         View hotspot = new View();
         hotspot.init((WidgetParams) params, "DvrPanel.DockHome", -1);
-        hotspot.setUI((WidgetUI) new EmptyUI());
+        hotspot.setUI((WidgetUI) new DockHomeUI(page));
         hotspot.setController((WidgetController) new DefaultViewController() {
             private boolean down;
             public boolean consumeTouchEvent(TouchEvent touchEvent) {
                 int type = touchEvent.getType();
-                if (type == TouchEvent.PRESS) { down = true; return true; }
-                if (type == TouchEvent.RELEASE) {
-                    boolean fire = down; down = false;
-                    if (fire) {
-                        DvrAgent.log("DOCK_HOME_TAP");
-                        try { action.run(); } catch (Throwable error) { DvrAgent.log("DOCK_HOME_ERROR " + error); }
+                if (type == TouchEvent.PRESS) {
+                    if (isControlCenterOpen(host)) {
+                        down = false;
+                        DvrAgent.log("DOCK_HOME_PASS_NOTIF");
+                        return false;
                     }
+                    down = true;
+                    try { playFeedbackToneTap(); } catch (Throwable ignored) {}
+                    DvrAgent.log("DOCK_HOME_TAP");
+                    try { action.run(); } catch (Throwable error) { DvrAgent.log("DOCK_HOME_ERROR " + error); }
+                    return true;
+                }
+                if (type == TouchEvent.RELEASE) {
+                    down = false;
                     return true;
                 }
                 return down;
@@ -269,19 +349,137 @@ final class DvrPage {
         return hotspot;
     }
 
+    private static boolean isControlCenterOpen(Container host) {
+        try {
+            return findOpenControlCenter(host, 9);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean findOpenControlCenter(WidgetModel w, int depth) {
+        if (w == null || depth < 0) return false;
+        try {
+            if (w instanceof WindowWidget) {
+                WindowWidget win = (WindowWidget) w;
+                if (win.get_width() >= 300 && win.get_height() >= 300
+                        && win.get_y() > -win.get_height() / 2
+                        && isControlCenterWindow(win) && effectiveVisible(win)) {
+                    return true;
+                }
+            }
+            if (w instanceof Container) {
+                WidgetModel[] children = ((Container) w).getChildren();
+                if (children != null) for (WidgetModel child : children) {
+                    if (findOpenControlCenter(child, depth - 1)) return true;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    /** 通知中心打开时，左侧状态区的「叉号」一击关闭；未打开时完全放行给原厂 MainBar。 */
+    private static View createDockNotifClose(int x, int y, int w, int h, Container host) {
+        ViewParams params = geometry(new ViewParams(), x, y, w, h);
+        params.colorBackground = new Color(new Color4b(0, 0, 0, 0));
+        params.backgroundType = 1;
+        params.opaque = false;
+        params.covering = false;
+        params.touchForwardingMode = 0;
+        View hotspot = new View();
+        hotspot.init((WidgetParams) params, "DvrPanel.DockNotif", -1);
+        hotspot.setUI((WidgetUI) new EmptyUI());
+        hotspot.setController((WidgetController) new DefaultViewController() {
+            private boolean down;
+            public boolean consumeTouchEvent(TouchEvent touchEvent) {
+                int type = touchEvent.getType();
+                if (type == TouchEvent.PRESS) {
+                    WindowWidget win = findOpenControlCenterWindow(host);
+                    if (win == null) { down = false; DvrAgent.log("NOTIF_HOTSPOT_NOWIN"); return false; }
+                    down = true;
+                    DvrAgent.log("NOTIF_CLOSE_TAP");
+                    try { win.set_state(0); host.repaint(); } catch (Throwable error) { DvrAgent.log("NOTIF_CLOSE_ERR " + error); }
+                    return true;
+                }
+                if (type == TouchEvent.RELEASE) { boolean fire = down; down = false; return fire; }
+                return down;
+            }
+        });
+        return hotspot;
+    }
+
+    private static WindowWidget findOpenControlCenterWindow(Container host) {
+        try {
+            return findOpenWindowWidget(host, 9);
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static WindowWidget findOpenWindowWidget(WidgetModel w, int depth) {
+        if (w == null || depth < 0) return null;
+        if (w instanceof WindowWidget) {
+            WindowWidget win = (WindowWidget) w;
+            try {
+                String cls = win.getClass().getName();
+                if (cls.endsWith("WindowWidget") && win.get_width() >= 300 && win.get_height() >= 300
+                        && win.get_y() > -win.get_height() / 2 && isControlCenterWindow(win) && effectiveVisible(win))
+                    return win;
+            } catch (Throwable ignored) {}
+        }
+        if (w instanceof Container) {
+            WidgetModel[] ch = ((Container) w).getChildren();
+            if (ch != null) for (WidgetModel child : ch) {
+                WindowWidget found = findOpenWindowWidget(child, depth - 1);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isControlCenterWindow(WidgetModel w) {
+        try {
+            WidgetModel p = w.getParent();
+            int d = 0;
+            while (p != null && d++ < 8) {
+                String n = p.get_name();
+                if (n != null && (n.contains("ControlCenter") || n.contains("NotificationCenter") || n.contains("StatusBarExpanded"))) return true;
+                if ("ScreenAreaControlCenter".equals(n) || "SYSTEM_CONTROLCENTER_MAIN".equals(n)) return true;
+                p = p.getParent();
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private static boolean effectiveVisible(WidgetModel w) {
+        try {
+            int d = 0;
+            while (w != null && d++ < 20) {
+                if (!w.is_visible()) return false;
+                w = w.getParent();
+            }
+            return true;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    private static boolean isSystemDayMode() {
+        try {
+            SkinInformationService sis = ServiceManager.skinInformationService;
+            return sis != null && sis.getCurrentSkinMode() == SkinInformationService.SKINMODE_DAY;
+        } catch (Throwable ignored) { return false; }
+    }
+
     static DvrPage open(Container stage) {
         DvrPage page = new DvrPage(stage);
         WidgetModel[] current = page.host.getChildren();
-        if (page.leftInset > 20) {
-            int hy = Math.max(0, page.baseY + page.H / 2 - 110);
-            int hh = Math.min(page.H, 220);
-            page.dockHome = createDockHome(0, hy, page.leftInset, hh, page::close);
+        // 左侧中间的小方块「主菜单/返回」热区：只覆盖该按钮，避开上方话筒图标和下方空调区域
+        int dockW = page.leftInset;
+        int hy = 285;
+        int hh = 175;
+        if (dockW > 20) {
+            page.dockHome = createDockHome(0, hy, dockW, hh, page.host, page, page::close);
         }
-        WidgetModel[] next = Arrays.copyOf(current, current.length + (page.dockHome == null ? 1 : 2));
-        next[current.length] = page.view;
-        if (page.dockHome != null) next[current.length + 1] = page.dockHome;
+        page.mountBelowSystemOverlays();
         page.attached = true;
-        page.host.setChildren(next);
         page.view.init();
         page.view.activate();
         if (page.dockHome != null) {
@@ -304,25 +502,43 @@ final class DvrPage {
         return false;
     }
 
-    /** HMI 自己切屏（进入主界面/设置向导等）会把我们挂在 stage 上的 View 挤掉或压到下面，这里保证它重新在最上层。 */
+    /** 把页面插在系统浮层（泊车/OPS、通知控制中心、弹窗）下面，避免盖住顶部下拉把手和通知抽屉。 */
+    private void mountBelowSystemOverlays() {
+        WidgetModel[] current = host.getChildren();
+        if (current == null) return;
+        List<WidgetModel> list = new ArrayList<>();
+        for (WidgetModel w : current) if (w != view && w != dockHome) list.add(w);
+        int viewAnchor = list.size();
+        int parkingAnchor = list.size();
+        int controlCenterAnchor = list.size();
+        for (int i = 0; i < list.size(); i++) {
+            String n = list.get(i).get_name();
+            if ("ScreenAreaSpaceGesture".equals(n) && viewAnchor == list.size()) viewAnchor = i;
+            if ("ScreenAreaParking".equals(n) && parkingAnchor == list.size()) parkingAnchor = i;
+            if ("ScreenAreaControlCenter".equals(n) && controlCenterAnchor == list.size()) controlCenterAnchor = i;
+        }
+        if (viewAnchor == list.size()) {
+            viewAnchor = parkingAnchor != list.size() ? parkingAnchor : controlCenterAnchor;
+        }
+        // 页面本体在系统手势层之下；左侧热区要盖过原厂 MainBar 的主菜单按钮，
+        // 但仍放在 Parking / ControlCenter / 系统弹窗之下。
+        int dockAnchor = parkingAnchor != list.size() ? parkingAnchor : controlCenterAnchor;
+        if (dockHome != null) list.add(dockAnchor, dockHome);
+        list.add(viewAnchor, view);
+        host.setChildren(list.toArray(new WidgetModel[0]));
+    }
+
+    /** 保持页面位于系统浮层下方；HMI 如果重排了根容器，重新插回原层级。 */
     void ensureOnTop() {
         if (!attached) return;
         WidgetModel[] current = host.getChildren();
         if (current == null || current.length == 0) return;
-        int idx = -1;
-        for (int i = 0; i < current.length; i++) if (current[i] == view) idx = i;
-        if (idx == current.length - 1) return;
-        List<WidgetModel> list = new ArrayList<>();
-        for (int i = 0; i < current.length; i++) if (i != idx) list.add(current[i]);
-        list.add(view);
-        host.setChildren(list.toArray(new WidgetModel[0]));
-        boolean reactivated = false;
+        mountBelowSystemOverlays();
         if (!view.is_activated()) {
             view.init();
             view.activate();
-            reactivated = true;
         }
-        DvrAgent.log("REATTACH idx=" + idx + " children=" + current.length + " reactivated=" + reactivated);
+        DvrAgent.log("REATTACH children=" + current.length);
         view.invalidate();
         view.repaint();
     }
@@ -446,7 +662,11 @@ final class DvrPage {
     private void onThemeChanged() {
         DvrAgent.later(() -> {
             try {
-                if (refreshAccent()) rebuild();
+                boolean systemDay = isSystemDayMode();
+                boolean modeChanged = (systemDay != day);
+                day = systemDay;
+                boolean accentChanged = refreshAccent();
+                if (modeChanged || accentChanged) rebuild();
             } catch (Throwable error) {
                 DvrAgent.log("DVR_THEME_REBUILD_ERROR " + error);
             }
@@ -463,6 +683,7 @@ final class DvrPage {
             recTimeLabel = null;
             playClockLabel = null;
             playLoadingLabel = null;
+            if (tab != 0 || !connected) liveFullscreen = false;
             addRR(0, 0, W, H, 0, bg());
             addShapeLayer();
             if (playerIndex >= 0) {
@@ -477,6 +698,11 @@ final class DvrPage {
             }
             if (overlayConnect) {
                 buildConnectPopup();
+                apply();
+                return;
+            }
+            if (tab == 0 && liveFullscreen) {
+                buildLiveFullscreen();
                 apply();
                 return;
             }
@@ -511,6 +737,7 @@ final class DvrPage {
         view.invalidate();
         view.repaint();
         try { host.repaint(); } catch (Throwable ignored) {}
+        try { if (dockHome != null) { dockHome.invalidate(); dockHome.repaint(); } } catch (Throwable ignored) {}
         long t3 = System.nanoTime();
         DvrAgent.log("DVR_BUILD_MS tab=" + tab + " n=" + arr.length
                 + " set=" + (t1 - t0) / 1_000_000L + " act=" + (t2 - t1) / 1_000_000L
@@ -519,13 +746,8 @@ final class DvrPage {
 
     private void buildHeader() {
         label("Title", "行车记录仪", 44, 16, 300, 50, 38, fg(), 0, 1, FONT_HEAD);
-        String sub = (connected ? deviceModel : dvr.defaultModel()) + " · " + resolution + (connected ? " · 已连接" : " · 未连接");
-        label("Sub", sub, 46, 64, 300, 28, 19, muted2(), 0);
 
-        // 显式「返回应用列表」按钮：全屏覆盖层下系统 8 点主菜单图标无法置顶，给页面内可见入口
-        addRR(340, 25, 220, 56, 28, tile());
-        addClickable("BackHome", "返回应用列表", 340, 25, 220, 56, 23, fg(), 1, this::close);
-
+        // 页签在标题与退出按钮之间居中排列，避免挤在标题旁显得突兀
         int closeW = 104, closeX = W - 44 - closeW;
         addRR(closeX, 28, closeW, 48, 24, card());
         addClickable("Close", "退出", closeX, 28, closeW, 48, 24, fg(), 1, this::close);
@@ -534,7 +756,7 @@ final class DvrPage {
         int[] widths = {156, 156, 124};
         String[] names = {"实时画面", "我的文件", "设置"};
         int total = widths[0] + widths[1] + widths[2] + tabGap * 2;
-        int x = closeX - 26 - total;
+        int x = (344 + closeX - total) / 2;
         for (int i = 0; i < 3; i++) {
             final int idx = i;
             drawTabPill("Tab" + i, names[i], x, tabY, widths[i], tabH, tab == i, () -> {
@@ -557,22 +779,38 @@ final class DvrPage {
     }
 
     private void buildFooter() {
+        // 底部不再常驻显示型号；型号已在实时画面区域展示，这里只在有临时操作提示时短暂显示
+        if (actionMsg.isEmpty()) return;
         int footY = H - 32;
+        label("Foot", actionMsg, 44, footY, W - 88, 26, 18, fg(), 0);
+    }
+
+    // 实时画面全屏预览：视频铺满整页，只保留左上角状态和右上角退出按钮
+    private void buildLiveFullscreen() {
+        addRR(0, 0, W, H, 0, screenBg());
+        addVideoLayer(0, 0, W, H, true);
+        addShapeLayer(shapes.size());
         if (connected) {
-            String foot = actionMsg.isEmpty()
-                    ? "记录仪已连接 · " + deviceModel + (deviceVersion.isEmpty() ? "" : " · " + deviceVersion)
-                    : actionMsg;
-            label("Foot", foot, 44, footY, W - 88, 26, 18, actionMsg.isEmpty() ? muted2() : fg(), 0);
-        } else if (connecting) {
-            label("Foot", "正在连接记录仪热点…", 44, footY, W - 88, 26, 18, muted2(), 0);
-        } else {
-            label("Foot", "记录仪未连接 · 点击“连接记录仪”", 44, footY, W - 88, 26, 18, muted2(), 0);
+            addRR(28, 26, 218, 46, 23, overlayBg());
+            addCircle(54, 49, 6, red());
+            String rec = String.format("REC  %02d:%02d", recSeconds / 60, recSeconds % 60);
+            recTimeLabel = label("RecTime", rec, 70, 26, 168, 46, 22, fg(), 0);
         }
+        if (!liveFrameShown) {
+            liveOverlayLabels.add((WidgetModel) label("LiveTitle", "记录仪已连接", 0, H / 2 - 54, W, 50, 38, fg(), 1, 1, FONT_BOLD));
+            liveOverlayLabels.add((WidgetModel) label("LiveHint", "正在启动实时画面…", 0, H / 2 + 4, W, 34, 22, muted(), 1));
+        }
+        int fsW = 176, fsH = 50, fsX = W - 36 - fsW, fsY = 28;
+        addRR(fsX, fsY, fsW, fsH, fsH / 2, accent());
+        addClickable("LiveFullscreenExit", "退出全屏", fsX, fsY, fsW, fsH, 24, accentFg(), 1, () -> {
+            liveFullscreen = false;
+            rebuild();
+        }, FONT_BOLD);
     }
 
     // ---------- 实时画面 ----------
     private void buildLive() {
-        int x0 = 44, y0 = 112, x1 = W - 44, y1 = H - 46;
+        int x0 = 44, y0 = 112, x1 = W - 44, y1 = H - 24;
         int bw = x1 - x0;
         int tileGap = 18;
         int bottomH = 96;
@@ -581,19 +819,20 @@ final class DvrPage {
         int vx = x0, vy = y0, vw = bw, vh = videoH;
         addRR(vx, vy, vw, vh, 28, screenBg());
         addVideoLayer(vx, vy, vw, vh);
+        addShapeLayer(shapes.size()); // 视频之上的状态胶囊/按钮底色，避免被实时画面盖住
 
         // 左上角状态胶囊
         if (connected) {
-            addRR(vx + 24, vy + 22, 218, 46, 23, color(26, 26, 26));
+            addRR(vx + 24, vy + 22, 218, 46, 23, overlayBg());
             addCircle(vx + 50, vy + 45, 6, red());
             String rec = String.format("REC  %02d:%02d", recSeconds / 60, recSeconds % 60);
             recTimeLabel = label("RecTime", rec, vx + 66, vy + 22, 168, 46, 22, fg(), 0);
         } else if (connecting) {
-            addRR(vx + 24, vy + 22, 218, 46, 23, color(26, 26, 26));
+            addRR(vx + 24, vy + 22, 218, 46, 23, overlayBg());
             addCircle(vx + 50, vy + 45, 6, accent());
             label("ConnState", "正在连接…", vx + 66, vy + 22, 168, 46, 22, fg(), 0);
         } else {
-            addRR(vx + 24, vy + 22, 198, 46, 23, color(26, 26, 26));
+            addRR(vx + 24, vy + 22, 198, 46, 23, overlayBg());
             addCircle(vx + 50, vy + 45, 6, muted2());
             label("ConnState", "未连接", vx + 66, vy + 22, 146, 46, 22, muted(), 0);
         }
@@ -604,6 +843,13 @@ final class DvrPage {
         if (connected) {
             addRR(actX, actY, actW, actH, actH / 2, tile());
             addClickable("StopPrev", "断开连接", actX, actY, actW, actH, 23, fg(), 1, this::stopPreview);
+            int fsW = 112, fsGap = 44;
+            int fsX = actX - fsGap - fsW;
+            addRR(fsX, actY, fsW, actH, actH / 2, accent());
+            addClickable("LiveFullscreen", "全屏", fsX, actY, fsW, actH, 23, accentFg(), 1, () -> {
+                liveFullscreen = true;
+                rebuild();
+            }, FONT_BOLD);
         } else if (connecting) {
             addRR(actX, actY, actW, actH, actH / 2, tile());
             addClickable("StopPrev", "取消连接", actX, actY, actW, actH, 23, fg(), 1, this::stopPreview);
@@ -619,7 +865,7 @@ final class DvrPage {
                 liveOverlayLabels.add((WidgetModel) label("LiveTitle", "记录仪已连接", vx, cy - 54, vw, 50, 38, fg(), 1, 1, FONT_BOLD));
                 liveOverlayLabels.add((WidgetModel) label("LiveHint", "正在启动实时画面…", vx, cy + 4, vw, 34, 22, muted(), 1));
             }
-            label("LiveDevice", deviceModel + (deviceVersion.isEmpty() ? "" : " · " + deviceVersion),
+            label("LiveDevice", "当前记录仪型号：" + deviceModel,
                     vx, vy + vh - 42, vw - 24, 28, 18, muted2(), 2);
         } else if (connecting) {
             label("Connecting", "正在连接记录仪…", vx, cy - 54, vw, 50, 34, fg(), 1, 1, FONT_BOLD);
@@ -782,6 +1028,7 @@ final class DvrPage {
     }
 
     private void stopPreview() {
+        liveFullscreen = false;
         boolean hadLink = connected || connecting;
         connGen++;
         connecting = false;
@@ -803,19 +1050,36 @@ final class DvrPage {
         if (liveStream == null) liveStream = dvr.createLiveStream();
         liveFrame = null;
         liveFrameShown = false;
+        synchronized (liveLock) {
+            liveFrameSeq = 0;
+            livePaintSeq = -1;
+            livePaintBuf = null;
+            livePaintSpare = null;
+        }
+        liveLastPostNs = 0L;
         liveOverlayLabels.clear();
         livePaints = 0;
         boolean ok = liveStream.start((frame, w, h) -> {
-            liveFrame = frame;
-            liveFrameW = w;
-            liveFrameH = h;
-            DvrAgent.later(() -> onLiveFrame());
+            synchronized (liveLock) {
+                liveFrame = frame;
+                liveFrameW = w;
+                liveFrameH = h;
+                liveFrameSeq++;
+            }
+            // 实时预览不是常驻页面，不再压到约 20fps；只保留“最多一个待处理重绘”防止队列堆积，尽量跑满记录仪 30fps
+            if (liveUiPosted.compareAndSet(false, true)) {
+                DvrAgent.later(() -> {
+                    liveUiPosted.set(false);
+                    onLiveFrame();
+                });
+            }
         });
         DvrAgent.log("LIVE_STREAM_START ok=" + ok + " connected=" + connected);
         if (ok) NET.execute(() -> dvr.setAppLive(true));
     }
 
     private void stopLiveStream() {
+        liveUiPosted.set(false);
         if (liveStream != null) liveStream.stop();
         if (connected) NET.execute(() -> dvr.setAppLive(false));
     }
@@ -831,7 +1095,6 @@ final class DvrPage {
                 DvrAgent.log("LIVE_FIRST_FRAME w=" + liveFrameW + " h=" + liveFrameH);
             }
             view.repaint();
-            try { host.repaint(); } catch (Throwable ignored) {}
         } catch (Throwable error) {
             DvrAgent.log("LIVE_FRAME_UI_ERR " + error);
         }
@@ -859,30 +1122,35 @@ final class DvrPage {
 
     private void snap() {
         if (!connected) return;
-        final byte[] f = liveFrame;
-        if (f == null) {
-            flashAction("实时画面尚未就绪，稍后再试");
-            rebuild();
-            return;
-        }
-        final int fw = liveFrameW, fh = liveFrameH;
-        final byte[] copy = Arrays.copyOf(f, f.length);
-        DvrAgent.log("DVR_SNAP_LOCAL w=" + fw + " h=" + fh);
-        flashAction("正在保存预览截图…");
+        DvrAgent.log("DVR_SNAP_DEVICE_REQUEST");
+        flashAction("正在让记录仪拍照并保存到存储卡…");
         rebuild();
         NET.execute(() -> {
             String msg;
+            DvrAdapter.Lists refreshed = null;
             try {
-                String path = dvr.saveFrameJpeg(copy, fw, fh);
-                String name = path.substring(path.lastIndexOf('/') + 1);
-                msg = "已保存截图 " + name + "（车机 /data/dvr-panel-agent/photos）";
+                boolean ok = dvr.snapshot();
+                if (ok) {
+                    try { refreshed = dvr.fetchLists(); } catch (Throwable error) { DvrAgent.log("DVR_SNAP_REFRESH_ERR " + error); }
+                    msg = "已保存到记录仪存储卡";
+                } else {
+                    msg = "拍照失败：记录仪未返回成功";
+                }
             } catch (Throwable error) {
-                DvrAgent.log("DVR_SNAP_SAVE_ERR " + error);
-                msg = "保存截图失败：" + error.getMessage();
+                DvrAgent.log("DVR_SNAP_ERR " + error);
+                msg = "拍照失败：" + error.getMessage();
             }
             final String out = msg;
+            final DvrAdapter.Lists listsOut = refreshed;
             DvrAgent.later(() -> {
                 if (!attached || !connected) return;
+                if (listsOut != null) {
+                    normalFiles = listsOut.normal;
+                    eventFiles = listsOut.event;
+                    photoFiles = listsOut.photo;
+                    fileIdx.clear();
+                    fileIdx.putAll(listsOut.idxByName);
+                }
                 flashAction(out);
                 rebuild();
             });
@@ -1009,7 +1277,7 @@ final class DvrPage {
         int listTop = 230;
         int cols = 4, rows = 2, gap = 14;
         int cardW = (bw - gap * (cols - 1)) / cols;
-        int cardH = (H - 46 - listTop - gap) / rows;
+        int cardH = (H - 24 - listTop - gap) / rows;
         for (int i = 0; i < count; i++) {
             String name = list[start + i];
             int c = i % cols, r = i / cols;
@@ -1018,12 +1286,13 @@ final class DvrPage {
             boolean sel = selected.contains(name);
             final String fname = name;
             final int cardIndex = i;
-            addRR(x, y, cardW, cardH, 24, sel ? accent() : (i % 2 == 0 ? card() : color(32, 32, 34)));
+            addRR(x, y, cardW, cardH, 24, sel ? accent() : (i % 2 == 0 ? card() : tile()));
             String up = name.toUpperCase(Locale.US);
             String tag = up.endsWith(".JPG") ? "照片" : (category == 1 ? "紧急录像" : "▶ 录像");
             label("CardTag" + i, tag, x + 18, y + 16, cardW - 120, 28, 19, sel ? accentFg() : muted2(), 0);
             label("CardTime" + i, prettyTime(name), x + 18, y + cardH - 68, cardW - 36, 36, 26, sel ? accentFg() : fg(), 0, 1, FONT_BOLD);
-            String detail = up.endsWith(".JPG") ? "记录仪照片" : resolution;
+            String detail = up.endsWith(".JPG") ? "记录仪照片"
+                    : (resolution + " · " + durationLabel(guessDuration(name)));
             label("CardSub" + i, detail, x + 18, y + cardH - 32, cardW - 36, 22, 17, sel ? accentFg() : muted2(), 0);
             if (sel) label("CardChk" + i, "✓ 已选", x + cardW - 104, y + 16, 86, 28, 19, accentFg(), 2);
             addClickable("Card" + i, "", x, y, cardW, cardH, 16, fg(), 1, () -> {
@@ -1069,6 +1338,15 @@ final class DvrPage {
         return 60;
     }
 
+    /** 文件名末尾 _0060.mp4 表示 60 秒；这里把它显示成“1分钟”而不是设备级循环时长。 */
+    private static String durationLabel(int sec) {
+        if (sec <= 0) return "1分钟";
+        if (sec < 60) return sec + "秒";
+        int min = sec / 60;
+        int rem = sec % 60;
+        return rem == 0 ? (min + "分钟") : (min + "分" + rem + "秒");
+    }
+
     private static String fmtClock(int sec) {
         if (sec < 0) sec = 0;
         return String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60);
@@ -1079,6 +1357,11 @@ final class DvrPage {
         photoGen++;
         if (filePlayer != null) filePlayer.stop();
         playFrame = null;
+        synchronized (playFrameLock) {
+            playPendingFrame = null;
+            playFramePending = false;
+            playFramePostQueued = false;
+        }
         photoFrame = null;
         photoLoading = false;
         playerIsPhoto = false;
@@ -1095,6 +1378,7 @@ final class DvrPage {
         String[] list = currentList();
         if (index < 0 || index >= list.length) return;
         stopPlayback();
+        if (playerIndex < 0) playFullscreen = false;
         playerIndex = index;
         String name = list[index];
         if (isPhotoName(name)) {
@@ -1146,19 +1430,36 @@ final class DvrPage {
         playEnded = false;
         playing = true;
         playFrames = 0;
+        playUiStartMs = System.currentTimeMillis();
         playPercent = 0;
         lastClockSec = -1;
         lastClockText = "";
         playFrame = null;
+        synchronized (playFrameLock) {
+            playPendingFrame = null;
+            playFramePending = false;
+            playFramePostQueued = false;
+        }
         photoFrame = null;
         if (filePlayer == null) filePlayer = dvr.createFilePlayer();
         boolean ok = filePlayer.start(name, new DvrAdapter.FilePlayer.Sink() {
             public void onFrame(byte[] rgba, int w, int h) {
                 if (gen != playGen) return;
-                playFrame = rgba;
-                playFrameW = w;
-                playFrameH = h;
-                DvrAgent.later(() -> onPlayerFrame(gen));
+                boolean post = false;
+                synchronized (playFrameLock) {
+                    if (playPendingFrame == null || playPendingFrame.length != rgba.length) {
+                        playPendingFrame = new byte[rgba.length];
+                    }
+                    System.arraycopy(rgba, 0, playPendingFrame, 0, rgba.length);
+                    playPendingW = w;
+                    playPendingH = h;
+                    playFramePending = true;
+                    if (!playFramePostQueued) {
+                        playFramePostQueued = true;
+                        post = true;
+                    }
+                }
+                if (post) DvrAgent.later(() -> onPlayerFrame(gen));
             }
             public void onEnd() {
                 DvrAgent.later(() -> onPlayerEnd(gen));
@@ -1175,7 +1476,26 @@ final class DvrPage {
     private void onPlayerFrame(int gen) {
         try {
             if (!attached || playerIndex < 0 || gen != playGen || playerIsPhoto) return;
+            byte[] frame;
+            int fw, fh;
+            synchronized (playFrameLock) {
+                playFramePostQueued = false;
+                if (!playFramePending) return;
+                frame = playPendingFrame;
+                fw = playPendingW;
+                fh = playPendingH;
+                playPendingFrame = null;
+                playFramePending = false;
+            }
+            playFrame = frame;
+            playFrameW = fw;
+            playFrameH = fh;
             playFrames++;
+            if (playFrames % 30 == 0) {
+                long dt = Math.max(1, System.currentTimeMillis() - playUiStartMs);
+                DvrAgent.log("PLAY_UI_FPS frames=" + playFrames + " ms=" + dt
+                        + " fps=" + String.format(java.util.Locale.US, "%.1f", playFrames * 1000.0 / dt));
+            }
             if (playFrames == 1 && playLoadingLabel != null) {
                 try { playLoadingLabel.set_visible(false); } catch (Throwable ignored) {}
             }
@@ -1194,7 +1514,6 @@ final class DvrPage {
                 }
             }
             view.repaint();
-            try { host.repaint(); } catch (Throwable ignored) {}
         } catch (Throwable error) {
             DvrAgent.log("PLAY_FRAME_UI_ERR " + error);
         }
@@ -1230,6 +1549,20 @@ final class DvrPage {
         int idx = Math.min(playerIndex, list.length - 1);
         String name = list[idx];
         int x0 = 44, x1 = W - 44;
+
+        // 默认窗口播放；点右上角“全屏”后利用左侧主栏外的整块区域，控件叠在视频上。
+        int vx, vy, vw, vh;
+        if (playFullscreen) {
+            vx = 0; vy = 0; vw = W; vh = H;
+            addRR(vx, vy, vw, vh, 0, screenBg());
+        } else {
+            vx = x0; vy = 94; vw = x1 - x0; vh = H - 94 - 184;
+            addRR(vx, vy, vw, vh, 28, screenBg());
+        }
+        addMediaLayer(vx, vy, vw, vh, playFullscreen);
+        addShapeLayer(shapes.size()); // 视频之上再铺一层按钮/胶囊底色，避免全屏时被视频盖住
+        int cx = vx + vw / 2, cy = vy + vh / 2;
+
         addRR(x0, 24, 126, 48, 24, card());
         addClickable("BackHit", "← 返回", x0, 24, 126, 48, 23, fg(), 1, () -> {
             stopPlayback();
@@ -1240,11 +1573,14 @@ final class DvrPage {
         String ts = timestamp14(name);
         String date = ts.length() >= 8 ? ts.substring(0, 8).replaceFirst("(\\d{4})(\\d{2})(\\d{2})", "$1-$2-$3") : "";
         label("FileDate", date, x1 - 260, 24, 260, 48, 22, muted2(), 2);
-
-        int vx = x0, vy = 94, vw = x1 - x0, vh = H - 94 - 184;
-        addRR(vx, vy, vw, vh, 28, screenBg());
-        addMediaLayer(vx, vy, vw, vh);
-        int cx = vx + vw / 2, cy = vy + vh / 2;
+        // 全屏按钮放在播放画面右上角，位置和实时画面预览一致；全屏时自然位于整屏右上角
+        int fsW = 140, fsH = 48;
+        int fsX = vx + vw - 24 - fsW, fsY = vy + 20;
+        addRR(fsX, fsY, fsW, fsH, 24, accent());
+        addClickable("Fullscreen", playFullscreen ? "退出全屏" : "全屏", fsX, fsY, fsW, fsH, 24, accentFg(), 1, () -> {
+            playFullscreen = !playFullscreen;
+            rebuild();
+        }, FONT_BOLD);
 
         if (playerIsPhoto) {
             if (photoLoading) label("PhotoHint", "正在读取照片…", vx, cy - 20, vw, 44, 26, muted(), 1);
@@ -1261,7 +1597,7 @@ final class DvrPage {
                 playLoadingLabel = label("PlayHint", "正在加载录像…", vx, cy - 20, vw, 44, 26, muted(), 1);
             }
 
-            int px = x0 + 40, pw = vw - 80, py = H - 138;
+            int px = x0 + 40, pw = vw - 80, py = H - 118;
             addProgressLayer(px, py, pw, 8);
             int shownSec = Math.min(playTotalSec, playFrames / dvr.fileFps());
             lastClockText = fmtClock(shownSec) + " / " + fmtClock(playTotalSec);
@@ -1297,7 +1633,7 @@ final class DvrPage {
     // ---------- 设置 ----------
 private void buildSettings() {
         int x0 = 44, x1 = W - 44, bw = x1 - x0;
-        int y0 = 112, y1 = H - 46;
+        int y0 = 112, y1 = H - 24;
         int infoH = 116, gap = 18;
         int infoY = y1 - infoH;
         int cardH = infoY - gap - y0;
@@ -1460,12 +1796,14 @@ private void buildChoicePopup() {
 
     private static final class ShapeLayerUI implements WidgetUI {
         private final List<Shape> shapes;
+        private final int fromIndex;
         private WidgetModel widget;
         private RectangleDrawable rect;
         private RoundRectCache roundCache;
         private DrawableManager lastManager;
 
-        ShapeLayerUI(List<Shape> shapes) { this.shapes = shapes; }
+        ShapeLayerUI(List<Shape> shapes) { this(shapes, 0); }
+        ShapeLayerUI(List<Shape> shapes, int fromIndex) { this.shapes = shapes; this.fromIndex = Math.max(0, fromIndex); }
         public void init() {}
         public void deInit() {
             try { if (rect != null) rect.dispose(); } catch (Throwable ignored) {}
@@ -1491,7 +1829,8 @@ private void buildChoicePopup() {
             DrawableManager dm = g3d.getDrawableManager();
             lastManager = dm;
             try { g3d.setBlendingEnabled(true); } catch (Throwable ignored) {}
-            for (Shape s : shapes) {
+            for (int si = fromIndex; si < shapes.size(); si++) {
+                Shape s = shapes.get(si);
                 try {
                     Color4b col = new Color4b(s.cr, s.cg, s.cb, 255);
                     int x = ox + s.x, y = oy + s.y, sw = s.w, sh = s.h;
@@ -1514,7 +1853,9 @@ private void buildChoicePopup() {
         }
     }
 
-    private void addVideoLayer(int x, int y, int w, int h) {
+    private void addVideoLayer(int x, int y, int w, int h) { addVideoLayer(x, y, w, h, false); }
+
+    private void addVideoLayer(int x, int y, int w, int h, boolean cover) {
         TextAreaParams params = geometry(new TextAreaParams(), 0, 0, W, H);
         params.font = new FontAttribs(FONT, 14);
         params.colorBackground = new Color(new Color4b(0, 0, 0, 0));
@@ -1523,17 +1864,18 @@ private void buildChoicePopup() {
         params.visualLineCount = 1;
         TextArea area = new TextArea();
         area.init((WidgetParams) params, "DvrPanel.Video", -1);
-        area.setUI((WidgetUI) new VideoLayerUI(x, y, w, h));
+        area.setUI((WidgetUI) new VideoLayerUI(x, y, w, h, cover));
         children.add((WidgetModel) area);
     }
 
     private final class VideoLayerUI implements WidgetUI {
         private final int x, y, w, h;
+        private final boolean cover;
         private WidgetModel widget;
         private ImageDrawable image;
         private boolean errLogged;
 
-        VideoLayerUI(int x, int y, int w, int h) { this.x = x; this.y = y; this.w = w; this.h = h; }
+        VideoLayerUI(int x, int y, int w, int h, boolean cover) { this.x = x; this.y = y; this.w = w; this.h = h; this.cover = cover; }
         public void init() {}
         public void deInit() {
             try { if (image != null) image.dispose(); } catch (Throwable ignored) {}
@@ -1544,10 +1886,31 @@ private void buildChoicePopup() {
 
         public void paint(Graphics3D g3d, de.vw.mib.widgets.models.ViewModel viewModel, WidgetModel wm,
                           Rectangle clip, Rectangle bounds, boolean enabled, float alpha, int mode) {
-            byte[] f = liveFrame;
-            if (f == null) return;
-            int fw = liveFrameW, fh = liveFrameH;
-            if (fw <= 0 || fh <= 0 || f.length < fw * fh * 4) return;
+            byte[] f;
+            int fw, fh;
+            synchronized (liveLock) {
+                if (liveFrame == null || liveFrameSeq == 0) return;
+                fw = liveFrameW;
+                fh = liveFrameH;
+                int need = fw * fh * 4;
+                if (fw <= 0 || fh <= 0 || liveFrame.length < need) return;
+                if (livePaintSeq != liveFrameSeq || livePaintBuf == null || livePaintBuf.length != need) {
+                    // 双缓冲轮换：上一帧交给 HMI/GPU 的字节数组不再被下一帧立刻覆盖
+                    byte[] dst;
+                    if (livePaintSpare != null && livePaintSpare.length == need) {
+                        dst = livePaintSpare;
+                        livePaintSpare = livePaintBuf;
+                    } else {
+                        dst = new byte[need];
+                        livePaintSpare = livePaintBuf;
+                    }
+                    System.arraycopy(liveFrame, 0, dst, 0, need);
+                    livePaintBuf = dst;
+                    livePaintSeq = liveFrameSeq;
+                }
+                f = livePaintBuf;
+            }
+            if (f == null || fw <= 0 || fh <= 0 || f.length < fw * fh * 4) return;
             try {
                 if (image == null) {
                     DrawableManager dm = g3d.getDrawableManager();
@@ -1557,13 +1920,27 @@ private void buildChoicePopup() {
                 BufferImage bi = new BufferImage(LIVE_IMAGE_ID.getAndIncrement(), ByteBuffer.wrap(f),
                         ImageFormat.COLOR_RGBA8, fw, fh);
                 image.setImage(bi);
-                image.setSourceX(0);
-                image.setSourceY(0);
-                image.setSourceWidth(fw);
-                image.setSourceHeight(fh);
-                int dw = w, dh = w * fh / fw;
-                if (dh > h) { dh = h; dw = h * fw / fh; }
-                int dx = x + (w - dw) / 2, dy = y + (h - dh) / 2;
+                int sx = 0, sy = 0, sw = fw, sh = fh, dx, dy, dw, dh;
+                if (cover) {
+                    // 全屏预览：铺满整块区域，按目标比例居中裁掉少量边缘，避免黑边
+                    double da = w / (double) h, sa = fw / (double) fh;
+                    if (sa > da) {
+                        sw = Math.max(1, (int) Math.round(fh * da));
+                        sx = (fw - sw) / 2;
+                    } else {
+                        sh = Math.max(1, (int) Math.round(fw / da));
+                        sy = (fh - sh) / 2;
+                    }
+                    dx = x; dy = y; dw = w; dh = h;
+                } else {
+                    dw = w; dh = w * fh / fw;
+                    if (dh > h) { dh = h; dw = h * fw / fh; }
+                    dx = x + (w - dw) / 2; dy = y + (h - dh) / 2;
+                }
+                image.setSourceX(sx);
+                image.setSourceY(sy);
+                image.setSourceWidth(sw);
+                image.setSourceHeight(sh);
                 image.setDestinationX(dx);
                 image.setDestinationY(dy);
                 image.setDestinationWidth(dw);
@@ -1587,7 +1964,9 @@ private void buildChoicePopup() {
         }
     }
 
-    private void addMediaLayer(int x, int y, int w, int h) {
+    private void addMediaLayer(int x, int y, int w, int h) { addMediaLayer(x, y, w, h, false); }
+
+    private void addMediaLayer(int x, int y, int w, int h, boolean cover) {
         TextAreaParams params = geometry(new TextAreaParams(), 0, 0, W, H);
         params.font = new FontAttribs(FONT, 14);
         params.colorBackground = new Color(new Color4b(0, 0, 0, 0));
@@ -1596,18 +1975,19 @@ private void buildChoicePopup() {
         params.visualLineCount = 1;
         TextArea area = new TextArea();
         area.init((WidgetParams) params, "DvrPanel.Media", -1);
-        area.setUI((WidgetUI) new MediaLayerUI(x, y, w, h));
+        area.setUI((WidgetUI) new MediaLayerUI(x, y, w, h, cover));
         children.add((WidgetModel) area);
     }
 
     private final class MediaLayerUI implements WidgetUI {
         private final int x, y, w, h;
+        private final boolean cover;
         private WidgetModel widget;
         private ImageDrawable image;
         private RoundRectCache roundCache;
         private boolean errLogged;
 
-        MediaLayerUI(int x, int y, int w, int h) { this.x = x; this.y = y; this.w = w; this.h = h; }
+        MediaLayerUI(int x, int y, int w, int h, boolean cover) { this.x = x; this.y = y; this.w = w; this.h = h; this.cover = cover; }
         public void init() {}
         public void deInit() {
             try { if (image != null) image.dispose(); } catch (Throwable ignored) {}
@@ -1634,13 +2014,27 @@ private void buildChoicePopup() {
                     BufferImage bi = new BufferImage(LIVE_IMAGE_ID.getAndIncrement(), ByteBuffer.wrap(f),
                             ImageFormat.COLOR_RGBA8, fw, fh);
                     image.setImage(bi);
-                    image.setSourceX(0);
-                    image.setSourceY(0);
-                    image.setSourceWidth(fw);
-                    image.setSourceHeight(fh);
-                    int dw = w, dh = w * fh / fw;
-                    if (dh > h) { dh = h; dw = h * fw / fh; }
-                    int dx = x + (w - dw) / 2, dy = y + (h - dh) / 2;
+                    int sx = 0, sy = 0, sw = fw, sh = fh, dx, dy, dw, dh;
+                    if (cover) {
+                        // 全屏：铺满整块区域，按目标比例居中裁掉极少量边缘，避免黑边
+                        double da = w / (double) h, sa = fw / (double) fh;
+                        if (sa > da) {
+                            sw = Math.max(1, (int) Math.round(fh * da));
+                            sx = (fw - sw) / 2;
+                        } else {
+                            sh = Math.max(1, (int) Math.round(fw / da));
+                            sy = (fh - sh) / 2;
+                        }
+                        dx = x; dy = y; dw = w; dh = h;
+                    } else {
+                        dw = w; dh = w * fh / fw;
+                        if (dh > h) { dh = h; dw = h * fw / fh; }
+                        dx = x + (w - dw) / 2; dy = y + (h - dh) / 2;
+                    }
+                    image.setSourceX(sx);
+                    image.setSourceY(sy);
+                    image.setSourceWidth(sw);
+                    image.setSourceHeight(sh);
                     image.setDestinationX(dx);
                     image.setDestinationY(dy);
                     image.setDestinationWidth(dw);
@@ -1707,7 +2101,9 @@ private void buildChoicePopup() {
         }
     }
 
-    private void addShapeLayer() {
+    private void addShapeLayer() { addShapeLayer(0); }
+
+    private void addShapeLayer(int fromIndex) {
         TextAreaParams params = geometry(new TextAreaParams(), 0, 0, W, H);
         params.font = new FontAttribs(FONT, 14);
         params.colorBackground = new Color(new Color4b(0, 0, 0, 0));
@@ -1716,7 +2112,7 @@ private void buildChoicePopup() {
         params.visualLineCount = 1;
         TextArea area = new TextArea();
         area.init((WidgetParams) params, "DvrPanel.Shapes", -1);
-        area.setUI((WidgetUI) new ShapeLayerUI(shapes));
+        area.setUI((WidgetUI) new ShapeLayerUI(shapes, fromIndex));
         children.add((WidgetModel) area);
     }
 
@@ -1734,7 +2130,14 @@ private void buildChoicePopup() {
         Button button = new Button();
         button.init((WidgetParams) params, "DvrPanel." + id, -1);
         button.setUI((WidgetUI) new ButtonUI());
-        DefaultPushButtonController controller = new DefaultPushButtonController();
+        DefaultPushButtonController controller = new DefaultPushButtonController() {
+            public boolean consumeTouchEvent(TouchEvent touchEvent) {
+                if (touchEvent.getType() == TouchEvent.PRESS) {
+                    try { playFeedbackToneTap(); } catch (Throwable ignored) {}
+                }
+                return super.consumeTouchEvent(touchEvent);
+            }
+        };
         button.setController((WidgetController) controller);
         controller.addOutEventListener((OutEventListener) new OutEventAdapter() {
             public void outHMIEventFired(String event) {

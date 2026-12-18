@@ -114,13 +114,12 @@ final class DdpaiClient implements DvrAdapter {
             + "  echo \"STATE=${st:-DOWN}\"; exit 0 ;;\n"
             + "esac\n";
 
-    /** RTSP 实时流：车机 gst-launch 用 OMX 硬解 + videorate 抽帧，raw RGBA 通过 stdout 交给 HMI 绘制。 */
+    /** RTSP 实时流：OMX 硬解直出 BGRx，硬件缩放到 1152x648 后再转 RGBA，30fps 低延迟进 HMI。 */
     static final class LiveStreamImpl implements DvrAdapter.LiveStream {
         static final String URL = "rtsp://" + HOST + ":554/liveRTSP/av4";
-        static final int WIDTH = 424;
-        static final int HEIGHT = 240;
-        static final int FPS = 6;
-        
+        static final int WIDTH = 1152;
+        static final int HEIGHT = 648;
+        static final int FPS = 30;
 
         private volatile boolean running;
         private Process process;
@@ -133,22 +132,23 @@ final class DdpaiClient implements DvrAdapter {
                 final int bytes = WIDTH * HEIGHT * 4;
                 ProcessBuilder pb = new ProcessBuilder(
                         "/usr/bin/gst-launch-1.0", "-q",
-                        "rtspsrc", "location=" + URL, "protocols=tcp", "latency=120", "drop-on-latency=true", "!",
+                        "rtspsrc", "location=" + URL, "protocols=tcp", "latency=200", "!",
                         "rtph264depay", "!", "h264parse", "!", "omxh264dec", "!",
-                        "videoconvert", "!", "videoscale", "!",
-                        "video/x-raw,format=RGBA,width=" + WIDTH + ",height=" + HEIGHT, "!",
-                        "videorate", "!", "video/x-raw,framerate=" + FPS + "/1", "!",
+                        "video/x-raw,format=BGRx", "!", "videoscale", "!",
+                        "video/x-raw,format=BGRx,width=" + WIDTH + ",height=" + HEIGHT, "!",
+                        "videoconvert", "!", "video/x-raw,format=RGBA", "!",
                         "fdsink", "fd=1");
                 pb.redirectError(new File("/tmp/dvr_live_gst.log"));
                 process = pb.start();
                 final InputStream in = process.getInputStream();
                 reader = new Thread(() -> {
                     DvrAgent.log("LIVE_GST_START " + URL);
-                    byte[] a = new byte[bytes], b = new byte[bytes];
-                    byte[] cur = a;
+                    byte[][] pool = new byte[][]{new byte[bytes], new byte[bytes], new byte[bytes]};
+                    int slot = 0;
                     int count = 0;
                     try {
                         while (running) {
+                            byte[] cur = pool[slot];
                             int off = 0;
                             while (off < bytes) {
                                 int n = in.read(cur, off, bytes - off);
@@ -158,7 +158,7 @@ final class DdpaiClient implements DvrAdapter {
                             count++;
                             if (count == 1) DvrAgent.log("LIVE_GST_FIRST_FRAME bytes=" + bytes);
                             try { sink.onFrame(cur, WIDTH, HEIGHT); } catch (Throwable ignored) {}
-                            cur = (cur == a) ? b : a;
+                            slot = (slot + 1) % pool.length;
                         }
                     } catch (Throwable error) {
                         if (running) DvrAgent.log("LIVE_GST_ERR frames=" + count + " " + error);
@@ -268,7 +268,11 @@ final class DdpaiClient implements DvrAdapter {
         DvrAdapter.Info info = new DvrAdapter.Info();
         String m = field(data, "model");
         String v = field(data, "version");
-        if (m != null && m.length() > 0) info.model = m;
+        if (m != null && m.length() > 0) {
+            String mm = m.trim();
+            if (mm.equalsIgnoreCase("DDPAI MINI3S") || mm.equalsIgnoreCase("MINI3S")) mm = "盯盯拍 MINI3S";
+            info.model = mm;
+        }
         if (v != null) info.version = v;
         String n = field(data, "nickname");
         if (n != null) info.nickname = n;
@@ -382,7 +386,7 @@ final class DdpaiClient implements DvrAdapter {
     }
 
     public String brandName() { return "DDPAI"; }
-    public String defaultModel() { return "DDPAI MINI3S"; }
+    public String defaultModel() { return "盯盯拍 MINI3S"; }
     public String ssidText() { return ssid; }
     public DvrAdapter.LiveStream createLiveStream() { return new LiveStreamImpl(); }
     public DvrAdapter.FilePlayer createFilePlayer() { return new FilePlayerImpl(); }
@@ -439,11 +443,11 @@ final class DdpaiClient implements DvrAdapter {
         return out.getAbsolutePath();
     }
 
-    /** 文件回放：通过记录仪 HTTP 边下边播 mp4，gst 解复用/解码后按 6fps 输出 640x360 RGBA 帧。 */
+    /** 文件回放：通过记录仪 HTTP 边下边播 mp4，gst 解复用/解码后按 15fps 输出 640x360 RGBA 帧。 */
     static final class FilePlayerImpl implements DvrAdapter.FilePlayer {
-        static final int WIDTH = 640;
-        static final int HEIGHT = 360;
-        static final int FPS = 6;
+        static final int WIDTH = 1152;
+        static final int HEIGHT = 648;
+        static final int FPS = 30;
         
 
         private volatile boolean running;
@@ -465,56 +469,120 @@ final class DdpaiClient implements DvrAdapter {
             stop();
             running = true;
             paused = false;
-            try {
-                final int bytes = WIDTH * HEIGHT * 4;
-                final String url = urlFor(name);
-                pidFile = "/tmp/dvr_play_" + System.nanoTime() + ".pid";
-                String cmd = "echo $$ > " + pidFile + "; exec /usr/bin/gst-launch-1.0 -q "
-                        + "souphttpsrc location='" + url + "' ! qtdemux ! decodebin ! "
-                        + "videoconvert ! videoscale ! "
-                        + "video/x-raw,format=RGBA,width=" + WIDTH + ",height=" + HEIGHT + " ! "
-                        + "videorate ! video/x-raw,framerate=" + FPS + "/1 ! fdsink fd=1";
-                ProcessBuilder pb = new ProcessBuilder("/bin/sh", "-c", cmd);
-                pb.redirectError(new File("/tmp/dvr_play_gst.log"));
-                process = pb.start();
-                final InputStream in = process.getInputStream();
-                reader = new Thread(() -> {
-                    DvrAgent.log("PLAY_GST_START " + url);
-                    byte[] a = new byte[bytes], b = new byte[bytes];
-                    byte[] cur = a;
-                    int count = 0;
+            final int bytes = WIDTH * HEIGHT * 4;
+            final String url = urlFor(name);
+            pidFile = "/tmp/dvr_play_" + System.nanoTime() + ".pid";
+            final String pf = pidFile;
+            reader = new Thread(() -> {
+                int total = 0;
+                String[] modes = {"h264", "h265", "soft"};
+                int modeIndex = 0;
+                while (running) {
+                    String mode = modes[Math.min(modeIndex, modes.length - 1)];
+                    Process p = null;
                     try {
-                        while (running) {
-                            int off = 0;
-                            while (off < bytes) {
-                                int n = in.read(cur, off, bytes - off);
-                                if (n < 0) throw new java.io.EOFException("gst play ended");
-                                off += n;
+                        p = launch(url, pf, mode);
+                        process = p;
+                        DvrAgent.log("PLAY_GST_START_" + mode + " " + url);
+                        byte[] a = new byte[bytes], b = new byte[bytes];
+                        byte[] cur = a;
+                        int count = 0;
+                        long baseNs = 0, rxStartNs = System.nanoTime();
+                        int baseCount = 0;
+                        InputStream in = p.getInputStream();
+                        try {
+                            while (running) {
+                                int off = 0;
+                                while (off < bytes) {
+                                    int n = in.read(cur, off, bytes - off);
+                                    if (n < 0) throw new java.io.EOFException("gst play ended");
+                                    off += n;
+                                }
+                                count++;
+                                long now = System.nanoTime();
+                                if (count == 1) {
+                                    baseNs = now; baseCount = 1;
+                                    DvrAgent.log("PLAY_GST_FIRST_FRAME_" + mode + " bytes=" + bytes + " " + WIDTH + "x" + HEIGHT + "@" + FPS);
+                                    rxStartNs = now;
+                                } else {
+                                    // 硬件解码跑得比实时快，这里按 30fps 节拍交付，并给管道反压，保证速度和清晰度
+                                    long due = baseNs + (count - baseCount) * 1_000_000_000L / FPS;
+                                    long wait = due - now;
+                                    if (wait > 1_000_000L) {
+                                        try { Thread.sleep(wait / 1_000_000L, (int) (wait % 1_000_000L)); }
+                                        catch (InterruptedException ie) { Thread.currentThread().interrupt(); return; }
+                                    } else if (wait < -500_000_000L) {
+                                        baseNs = now; baseCount = count;
+                                    }
+                                }
+                                if (count % 120 == 0) {
+                                    long ms = Math.max(1L, (System.nanoTime() - rxStartNs) / 1_000_000L);
+                                    DvrAgent.log("PLAY_RX_FPS_" + mode + " frames=" + count + " ms=" + ms + " fps=" + (count * 1000L / ms));
+                                }
+                                try { sink.onFrame(cur, WIDTH, HEIGHT); } catch (Throwable ignored) {}
+                                cur = (cur == a) ? b : a;
                             }
-                            count++;
-                            if (count == 1) DvrAgent.log("PLAY_GST_FIRST_FRAME bytes=" + bytes);
-                            try { sink.onFrame(cur, WIDTH, HEIGHT); } catch (Throwable ignored) {}
-                            cur = (cur == a) ? b : a;
+                        } finally {
+                            try { in.close(); } catch (Throwable ignored) {}
                         }
+                        total += count;
+                        DvrAgent.log("PLAY_GST_END_" + mode + " frames=" + count);
+                        if (!running) break;
+                        if (count == 0 && modeIndex + 1 < modes.length) {
+                            DvrAgent.log("PLAY_GST_FALLBACK_" + mode);
+                            modeIndex++;
+                            continue;
+                        }
+                        break;
                     } catch (Throwable error) {
-                        if (running) DvrAgent.log("PLAY_GST_ERR frames=" + count + " " + error);
+                        if (running) DvrAgent.log("PLAY_GST_ERR_" + mode + " frames=" + total + " " + error);
+                        if (running && total == 0 && modeIndex + 1 < modes.length) {
+                            DvrAgent.log("PLAY_GST_FALLBACK_" + mode);
+                            modeIndex++;
+                            continue;
+                        }
+                        break;
+                    } finally {
+                        if (p != null) { try { p.destroy(); } catch (Throwable ignored) {} }
                     }
-                    DvrAgent.log("PLAY_GST_END frames=" + count);
-                    boolean naturalEnd = running;
-                    if (naturalEnd) {
-                        running = false;
-                        try { sink.onEnd(); } catch (Throwable ignored) {}
-                    }
-                    try { in.close(); } catch (Throwable ignored) {}
-                }, "DvrPlayReader");
-                reader.setDaemon(true);
-                reader.start();
-                return true;
-            } catch (Throwable error) {
-                running = false;
-                DvrAgent.log("PLAY_GST_START_ERR " + error);
-                return false;
+                }
+                if (running) {
+                    running = false;
+                    try { sink.onEnd(); } catch (Throwable ignored) {}
+                }
+                DvrAgent.log("PLAY_GST_END frames=" + total);
+            }, "DvrPlayReader");
+            reader.setDaemon(true);
+            reader.start();
+            return true;
+        }
+
+        private Process launch(String url, String pf, String mode) throws Exception {
+            String pipeline;
+            boolean soft = false;
+            if ("h264".equals(mode)) {
+                pipeline = "souphttpsrc location='" + url + "' ! "
+                        + "queue max-size-buffers=0 max-size-bytes=8388608 max-size-time=0 ! "
+                        + "qtdemux ! h264parse ! omxh264dec ! video/x-raw,format=BGRx ! "
+                        + "videoscale ! video/x-raw,format=BGRx,width=" + WIDTH + ",height=" + HEIGHT + " ! "
+                        + "videoconvert ! video/x-raw,format=RGBA ! fdsink fd=1";
+            } else if ("h265".equals(mode)) {
+                pipeline = "souphttpsrc location='" + url + "' ! "
+                        + "queue max-size-buffers=0 max-size-bytes=8388608 max-size-time=0 ! "
+                        + "qtdemux ! h265parse ! omxh265dec ! video/x-raw,format=BGRx ! "
+                        + "videoscale ! video/x-raw,format=BGRx,width=" + WIDTH + ",height=" + HEIGHT + " ! "
+                        + "videoconvert ! video/x-raw,format=RGBA ! fdsink fd=1";
+            } else {
+                soft = true;
+                pipeline = "souphttpsrc location='" + url + "' ! "
+                        + "queue max-size-buffers=0 max-size-bytes=8388608 max-size-time=0 ! "
+                        + "qtdemux ! decodebin ! videoscale ! video/x-raw,width=" + WIDTH + ",height=" + HEIGHT + " ! "
+                        + "videoconvert ! video/x-raw,format=RGBA ! fdsink fd=1";
             }
+            String cmd = "echo $$ > " + pf + "; exec /usr/bin/gst-launch-1.0 -q " + pipeline;
+            ProcessBuilder pb = new ProcessBuilder("/bin/sh", "-c", cmd);
+            pb.redirectError(new File("/tmp/dvr_play_gst_" + mode + ".log"));
+            return pb.start();
         }
 
         public void setPaused(boolean pause) {
@@ -638,16 +706,53 @@ final class DdpaiClient implements DvrAdapter {
         throw new IllegalStateException("记录仪拒绝删除 " + last);
     }
 
-    /** 拍照：APP 拍照按钮。部分老固件会返回 0x77000045，界面会提示失败原因。 */
-    public boolean snapshot() {
-        try {
-            String resp = postJson("API_CameraCapture", "");
-            DvrAgent.log("CAM_SNAPSHOT " + abbreviate(resp, 140));
-            return isOk(resp);
-        } catch (Throwable error) {
-            DvrAgent.log("CAM_SNAPSHOT_ERR " + error);
-            return false;
+    /** 拍照：优先让记录仪自己拍照并写入它的存储卡，再验证照片列表确实新增了文件。 */
+public boolean snapshot() {
+        Set<String> before = photoNameSet();
+        String[][] attempts = {
+                {"POST_JSON_API", "API_CameraCapture", "{\"custom\":1,\"cmd\":1001}"},
+                {"GET_API_QUERY", "/vcam/cmd.cgi?cmd=API_CameraCapture&custom=1&cmd=1001", ""},
+                {"GET_CONFIG_CAPTURE", "/cgi-bin/Config.cgi?action=set&property=Video&value=capture", ""},
+                {"GET_NOVATEK", "/?custom=1&cmd=1001", ""}
+        };
+        for (String[] attempt : attempts) {
+            String tag = attempt[0], resp;
+            try {
+                if ("POST_JSON_API".equals(tag)) {
+                    resp = postJson(attempt[1], attempt[2]);
+                } else {
+                    resp = http("GET", "http://" + HOST + attempt[1], null, null);
+                }
+                DvrAgent.log("CAM_SNAPSHOT " + tag + " resp=" + abbreviate(resp, 180));
+            } catch (Throwable error) {
+                DvrAgent.log("CAM_SNAPSHOT_ERR " + tag + " " + error);
+                continue;
+            }
+            // 即使返回格式因固件而异，也以记录仪照片列表是否新增为准
+            for (int i = 0; i < 4; i++) {
+                try { Thread.sleep(500); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                Set<String> after = photoNameSet();
+                for (String n : after) if (!before.contains(n)) {
+                    DvrAgent.log("CAM_SNAPSHOT_SAVED_ON_CARD " + tag + " file=" + n);
+                    return true;
+                }
+            }
         }
+        DvrAgent.log("CAM_SNAPSHOT_FAIL no new photo on card");
+        return false;
+    }
+
+    private Set<String> photoNameSet() {
+        Set<String> out = new LinkedHashSet<>();
+        try {
+            DvrAdapter.Lists l = fetchLists();
+            if (l != null && l.photo != null) {
+                for (String n : l.photo) if (n != null) out.add(n);
+            }
+        } catch (Throwable error) {
+            DvrAgent.log("CAM_SNAPSHOT_PHOTOLIST_ERR " + error);
+        }
+        return out;
     }
 
     public void setAppLive(boolean on) {

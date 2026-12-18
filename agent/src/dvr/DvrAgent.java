@@ -204,6 +204,37 @@ public final class DvrAgent {
         }
     }
 
+    /** 通知中心/控制中心抽屉是 ScreenAreaControlCenter 里的 WindowWidget；关闭时停在屏幕上方 y≈-高度，打开时滑到 y≥0。 */
+    private static boolean isControlCenterWindow(WidgetModel w) {
+        try {
+            String cls = w.getClass().getName();
+            String simple = cls.substring(cls.lastIndexOf('.') + 1);
+            if (!simple.equals("WindowWidget")) return false;
+            int depth = 0;
+            WidgetModel p = w.getParent();
+            while (p != null && depth++ < 8) {
+                String name = p.get_name();
+                if (name != null && (name.equals("ScreenAreaControlCenter")
+                        || name.equals("SYSTEM_CONTROLCENTER_MAIN"))) return true;
+                p = p.getParent();
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private static boolean effectiveVisible(WidgetModel w) {
+        try {
+            int depth = 0;
+            while (w != null && depth++ < 20) {
+                if (!w.is_visible()) return false;
+                w = w.getParent();
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     /** 看门狗：HMI 自己切屏（主界面、设置向导等）后若把页面挤掉，这里把当前页面重新放回 Screen 根容器最上层。 */
     private static void startWatchdog() {
         if (watchdogStarted) return;
@@ -289,7 +320,7 @@ public final class DvrAgent {
 
     private static void openPage() {
         startHomeKeyListener();
-        startYieldGuard();
+        // 页面已插入在系统浮层（通知/控制中心、泊车 OPS、弹窗）下面，不再隐藏整页让位，避免恢复时界面残影错乱。
         if (page != null) {
             if (page.isAttached()) return;
             page = null;
