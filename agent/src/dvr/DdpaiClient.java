@@ -86,15 +86,15 @@ final class DdpaiClient implements DvrAdapter {
             + "    nohup /usr/sbin/wpa_supplicant -iwlan1 -Dnl80211 -c \"$CONF\" -dd > \"$LOG\" 2>&1 < /dev/null &\n"
             + "    echo $! > \"$PIDF\"\n"
             + "    i=0; st=DISCONNECTED\n"
-            + "    while [ $i -lt 18 ]; do\n"
-            + "      sleep 1\n"
+            + "    while [ $i -lt 24 ]; do\n"
+            + "      sleep 0.5\n"
             + "      st=$($WCLI status 2>/dev/null | awk -F= '/^wpa_state=/{print $2}')\n"
             + "      [ \"$st\" = COMPLETED ] && break\n"
             + "      i=$((i+1))\n"
             + "    done\n"
             + "    [ \"$st\" = COMPLETED ] && break\n"
             + "    kill $(cat \"$PIDF\") 2>/dev/null; rm -f \"$PIDF\"\n"
-            + "    attempt=$((attempt+1)); sleep 1\n"
+            + "    attempt=$((attempt+1)); sleep 0.5\n"
             + "  done\n"
             + "  if [ \"$st\" = COMPLETED ]; then\n"
             + "    ip addr add 193.168.0.200/24 dev wlan1 2>/dev/null\n"
@@ -476,6 +476,38 @@ final class DdpaiClient implements DvrAdapter {
         return out.getAbsolutePath();
     }
 
+    /** 车机本地保存的照片目录（记录仪不支持写卡时的兜底）。 */
+    public String[] listLocalPhotos() {
+        java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        File d = new File("/data/dvr-panel-agent/photos");
+        File[] files = d.listFiles();
+        if (files != null) {
+            java.util.Arrays.sort(files, (a, b) -> b.getName().compareTo(a.getName()));
+            for (File f : files) {
+                if (f.isFile() && f.getName().toLowerCase(Locale.US).endsWith(".jpg")) out.add(f.getName());
+            }
+        }
+        return out.toArray(new String[0]);
+    }
+
+    public DvrAdapter.Photo fetchLocalPhoto(String name, int maxW, int maxH) throws Exception {
+        if (name == null || name.contains("/") || name.contains("..")) throw new IllegalArgumentException("bad name");
+        File f = new File("/data/dvr-panel-agent/photos", name);
+        if (!f.isFile()) throw new IllegalStateException("photo not found");
+        if (f.length() > 30L * 1024 * 1024) throw new IllegalStateException("photo too large");
+        byte[] data = java.nio.file.Files.readAllBytes(f.toPath());
+        DvrAgent.log("LOCAL_PHOTO_GET " + name + " bytes=" + data.length);
+        return decodeJpeg(data, maxW, maxH);
+    }
+
+    public boolean deleteLocalPhoto(String name) {
+        if (name == null || name.contains("/") || name.contains("..")) return false;
+        File f = new File("/data/dvr-panel-agent/photos", name);
+        boolean ok = f.isFile() && f.delete();
+        DvrAgent.log("LOCAL_PHOTO_DELETE " + name + " ok=" + ok);
+        return ok;
+    }
+
     /** 文件回放：通过记录仪 HTTP 边下边播 mp4，gst 解复用/解码后按 15fps 输出 640x360 RGBA 帧。 */
     static final class FilePlayerImpl implements DvrAdapter.FilePlayer {
         static final int WIDTH = 1152;
@@ -688,6 +720,10 @@ final class DdpaiClient implements DvrAdapter {
         }
         conn.disconnect();
         DvrAgent.log("CAM_PHOTO_GET " + name + " bytes=" + data.length);
+        return decodeJpeg(data, maxW, maxH);
+    }
+
+    private static DvrAdapter.Photo decodeJpeg(byte[] data, int maxW, int maxH) throws Exception {
         java.awt.image.BufferedImage src = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(data));
         if (src == null) throw new IllegalStateException("bad jpeg");
         int sw = src.getWidth(), sh = src.getHeight();
@@ -767,9 +803,12 @@ public boolean snapshot() {
                 DvrAgent.log("CAM_SNAPSHOT_ERR " + tag + " " + error);
                 continue;
             }
-            // 即使返回格式因固件而异，也以记录仪照片列表是否新增为准
-            for (int i = 0; i < 4; i++) {
-                try { Thread.sleep(500); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+            // 即使返回格式因固件而异，也以记录仪照片列表是否新增为准。
+            // 返回明确错误码时只快速确认一次，避免 4 个接口每个都空等 2 秒。
+            boolean likelyOk = isOk(resp);
+            int checks = likelyOk ? 4 : 1;
+            for (int i = 0; i < checks; i++) {
+                try { Thread.sleep(likelyOk ? 500 : 300); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
                 Set<String> after = photoNameSet();
                 for (String n : after) if (!before.contains(n)) {
                     DvrAgent.log("CAM_SNAPSHOT_SAVED_ON_CARD " + tag + " file=" + n);
@@ -781,13 +820,13 @@ public boolean snapshot() {
         return false;
     }
 
+    /** 只查记录仪照片目录：新抓拍是否真的写进存储卡，以这个目录有没有新增文件为准。 */
     private Set<String> photoNameSet() {
         Set<String> out = new LinkedHashSet<>();
         try {
-            DvrAdapter.Lists l = fetchLists();
-            if (l != null && l.photo != null) {
-                for (String n : l.photo) if (n != null) out.add(n);
-            }
+            String resp = http("GET", "http://" + HOST
+                    + "/cgi-bin/Config.cgi?action=dir&property=photo&format=all&backward=0&count=40&from=0", null, null);
+            for (String n : parseDirPhotoNames(resp)) if (n != null && n.length() > 0) out.add(n);
         } catch (Throwable error) {
             DvrAgent.log("CAM_SNAPSHOT_PHOTOLIST_ERR " + error);
         }

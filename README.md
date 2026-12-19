@@ -1,33 +1,20 @@
 # 行车记录仪（dvr-panel）
 
-两个部分：
-
-1. **Web 预览端**（根目录 `main.go`、`dvr.html`）：本地记录仪面板（端口 8090），包含实时画面、文件列表和设置页面。
-2. **车机原生 HMI 插件**（`agent/src/dvr/`）：通过 Java agent 注入 HMI JVM，在应用网格中注册「行车记录仪」原生页面，负责连接记录仪热点、实时流预览、文件回放、照片和设置。
+仅保留**车机原生 HMI 插件**（`agent/src/dvr/`）：通过 Java agent 注入 HMI JVM，在应用网格中注册「行车记录仪」原生页面，负责连接记录仪热点、实时流预览、文件回放、照片和设置。页面支持跟随车机主题强调色和日间/夜间模式自动配色（设置中另有手动「日间模式」开关），左侧栏底部用电源图标关闭页面。不再提供独立的 Web 预览端。
 
 > VW HUB 原生页面已经拆分到独立项目 **vw-id-vwhub**（`native-agent/`）；本仓库只保留行车记录仪，不再依赖 VW HUB 页面代码。
-> VW HUB 的网页版控制台是独立项目 **vw-id-lamp-panel**。
+> VW HUB 的网页管理面板服务是独立项目 **vw-id-lamp-panel**（`control-panel`）。
 
 使用前请先阅读 [DISCLAIMER.md](DISCLAIMER.md)。**本仓库不包含原厂 `hmi.jar`、`osgi.jar`、固件或车辆私有数据，部署需要自己在车机上完成并自行承担风险。**
 
 ## 需要自己填写的占位符
 
-- `DDPAI_MINI3S_XXXX`：替换成你的记录仪热点 SSID（在 `agent/src/dvr/DdpaiClient.java`、`main.go` 和 `config.example.json` 中搜索；页面通过适配器 `ssidText()` 获取）
-- `CHANGE_ME`：替换成你的记录仪热点密码（在 `agent/src/dvr/DdpaiClient.java` 和 `config.example.json` 中搜索）
+- `DDPAI_MINI3S_XXXX`：替换成你的记录仪热点 SSID（在 `agent/src/dvr/DdpaiClient.java` 中搜索；页面通过适配器 `ssidText()` 获取）
+- `CHANGE_ME`：替换成你的记录仪热点密码（在 `agent/src/dvr/DdpaiClient.java` 中搜索）
 
 > 原生 HMI 插件也支持安装时配置：把 `ssid=你的热点`、`pass=你的密码` 写入车机 `/data/dvr-panel-agent/dvr.conf`（每行一项，权限建议 600），`DdpaiClient` 启动时会优先读取该文件，无需重新编译 JAR。`deploy/install.sh` 的 `--ssid` / `--pass` 参数会自动生成该文件。
 
-配置文件示例见 `config.example.json`，实际部署时复制为 `config.json` 并修改；不要把真实密码提交回 Git。
-
 ## 编译
-
-### Go Web 端
-
-```powershell
-go build -o dvr-panel-win.exe .
-$env:GOOS = 'linux'; $env:GOARCH = 'arm64'; $env:CGO_ENABLED = '0'
-go build -trimpath -ldflags '-s -w' -o dvr-panel-arm64 .
-```
 
 ### HMI Java Agent
 
@@ -38,7 +25,7 @@ javac --release 8 -encoding UTF-8 -cp "hmi.jar;osgi.jar" -d agent/build/classes 
 jar cfm agent/dvr-agent.jar agent/MANIFEST.MF -C agent/build/classes .
 ```
 
-`agent/MANIFEST.MF` 已声明 `Premain-Class` / `Agent-Class`，用于挂载到 HMI 进程。部署脚本见 `deploy/`，通常需要把包、`dvr.png` 放到车机 `/data/dvr-panel-agent/` 并通过开机脚本或服务注入；注入后 HMI 重启才会加载新包。具体目录和重启方式请按自己的车机调整。
+`agent/MANIFEST.MF` 已声明 `Premain-Class` / `Agent-Class`，用于挂载到 HMI 进程。仓库内的 `deploy/dvr-agent.jar` 和 `agent/dvr-agent.jar` 是用上述源码构建的版本。部署脚本见 `deploy/`，通常需要把包、`dvr.png` 放到车机 `/data/dvr-panel-agent/` 并通过开机脚本或服务注入；注入后 HMI 重启才会加载新包。具体目录和重启方式请按自己的车机调整。
 
 ### 车机原生安装脚本
 
@@ -80,7 +67,6 @@ sh install-dvr-native.sh --ssid "你的记录仪热点" --pass "你的热点密�
 
 ## 目录
 
-- `main.go`、`dvr.html`：Web 端服务与页面
 - `agent/src/dvr/`：行车记录仪原生 HMI 插件源码
 - `agent/make-plugin-car.ps1`：插件图片生成脚本（运行前先把 `car-photo-wide-s.jpg` 放到 `agent/`）
 - `deploy/`：车机侧安装脚本 `install.sh`、单文件自包含版 `install-dvr-native.sh`、启动/注入脚本 `boot.sh`、`run.sh`、`manifest`、`attach-loader.jar` 和插件图标 `dvr.png`

@@ -72,27 +72,106 @@ final class DvrPage {
         return t;
     });
 
-    // 日间 / 夜间两套配色（默认夜间，对齐车机主界面；主题强调色始终跟随氛围灯）
+    // 日间 / 夜间两套配色（直接对齐虚拟机原厂 HMI 实测色，主题强调色跟随氛围灯）
     private boolean day;
-    private Color bg() { return day ? color(244, 245, 247) : color(0, 0, 0); }
-    private Color card() { return day ? color(255, 255, 255) : color(26, 26, 26); }
-    private Color tile() { return day ? color(232, 234, 238) : color(40, 40, 40); }
-    private Color tileHi() { return day ? color(214, 218, 224) : color(54, 54, 56); }
-    private Color divider() { return day ? color(224, 227, 232) : color(42, 42, 44); }
-    private Color screenBg() { return day ? color(214, 218, 224) : color(10, 11, 13); }
-    private Color overlayBg() { return day ? color(255, 255, 255) : color(26, 26, 26); }
-    private Color fg() { return day ? color(24, 26, 30) : color(245, 245, 247); }
-    private Color muted() { return day ? color(94, 100, 108) : color(176, 176, 181); }
-    private Color muted2() { return day ? color(128, 134, 144) : color(126, 126, 131); }
-    private Color red() { return color(224, 60, 49); }
-    private Color green() { return day ? color(42, 160, 96) : color(88, 210, 124); }
-    private Color track() { return day ? color(210, 214, 220) : color(52, 52, 55); }
+    private Color bg() { return day ? color(194, 194, 194) : color(0, 0, 0); }
+    private Color card() { return day ? color(198, 198, 198) : color(21, 21, 21); }
+    private Color tile() { return day ? color(184, 184, 184) : color(30, 30, 30); }
+    private Color tileHi() { return day ? color(170, 170, 170) : color(40, 40, 40); }
+    private Color divider() { return day ? color(173, 173, 173) : color(32, 32, 32); }
+    private Color screenBg() { return day ? color(48, 50, 54) : color(10, 10, 10); }
+    private Color tileSubtle() { return day ? color(190, 190, 190) : color(26, 26, 26); }
+    private Color borderLine() { return day ? color(168, 168, 168) : color(43, 43, 43); }
+    private Color overlayBg() { return color(18, 20, 24); }
+    private Color fg() { return day ? color(0, 0, 0) : color(242, 242, 242); }
+    private Color muted() { return day ? color(62, 62, 66) : color(160, 160, 164); }
+    private Color muted2() { return day ? color(98, 98, 102) : color(108, 108, 112); }
+    private Color red() { return color(255, 81, 72); }
+    private Color green() { return day ? color(30, 140, 82) : color(53, 194, 122); }
+    private Color track() { return day ? color(176, 176, 176) : color(42, 42, 42); }
+    private Color light() { return color(245, 247, 250); }
+    private Color statusCard() { return color(21, 29, 47); }
+    private Color statusSub() { return color(140, 152, 172); }
+    private Color glassBtn() { return color(62, 76, 102); }
 
-    private static final int FALLBACK_ACCENT = 0xFCBC00;
+    private static final int FALLBACK_ACCENT = 0xC89500;
     private int accentRgb = FALLBACK_ACCENT;
     private SkinInformationReceiver themeReceiver;
 
     private Color accent() { return color((accentRgb >> 16) & 255, (accentRgb >> 8) & 255, accentRgb & 255); }
+    private Color railBg() { return day ? color(198, 198, 198) : color(14, 14, 14); }
+    private Color accentSoft() { return colorHex(blendHex(accentRgb, day ? 0xC6C6C6 : 0x0E0E0E, 0.82)); }
+    private Color railEdge() { return day ? color(176, 176, 176) : color(8, 8, 8); }
+    private Color railHighlight() { return day ? color(214, 214, 214) : color(20, 20, 20); }
+    private Color accentDark() {
+        return colorHex(blendHex(accentRgb, 0x000000, 0.28));
+    }
+    private Color colorHex(int rgb) {
+        return color((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+    }
+    private static int blendHex(int a, int b, double t) {
+        int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+        int br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+        int r = (int) Math.round(ar + (br - ar) * t);
+        int g = (int) Math.round(ag + (bg - ag) * t);
+        int bl = (int) Math.round(ab + (bb - ab) * t);
+        return (r << 16) | (g << 8) | bl;
+    }
+
+    private void addActiveNavTile(int x, int y, int w, int h) {
+        // 对齐原厂虚拟机侧栏选中块：面状主题色渐变 + 左缘 12px 内阴影 + 底部 20px 柔和收尾
+        int rail = day ? 0xC6C6C6 : 0x0E0E0E;
+        int top = blendHex(accentRgb, day ? 0xFFFFFF : 0xE8E8E8, day ? 0.12 : 0.10);
+        int bottom = blendHex(accentRgb, 0x000000, day ? 0.10 : 0.08);
+        int startX = x + 12;
+        int usable = Math.max(1, w - 12);
+        int cols = 8, rows = 8;
+        for (int c = 0; c < cols; c++) {
+            int x0 = startX + usable * c / cols;
+            int x1 = startX + usable * (c + 1) / cols;
+            double hx = cols <= 1 ? 0 : c / (double) (cols - 1);
+            int leftCol = blendHex(top, 0x000000, 0.08 * hx);
+            int rightCol = blendHex(bottom, 0x000000, 0.08 * hx);
+            for (int r = 0; r < rows; r++) {
+                int y0 = y + h * r / rows;
+                int y1 = y + h * (r + 1) / rows;
+                double vy = rows <= 1 ? 0 : r / (double) (rows - 1);
+                addRR(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0), 0,
+                        colorHex(blendHex(leftCol, rightCol, vy)));
+            }
+        }
+        int sw = 4;
+        for (int c = 0; c < sw; c++) {
+            int x0 = x + 12 * c / sw;
+            int x1 = x + 12 * (c + 1) / sw;
+            double dark = (c == sw - 1) ? 0.30 : (c == 0 ? 0.24 : 0.28);
+            for (int r = 0; r < 4; r++) {
+                int y0 = y + h * r / 4;
+                int y1 = y + h * (r + 1) / 4;
+                int base = blendHex(top, bottom, r / 3.0);
+                addRR(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0), 0,
+                        colorHex(blendHex(base, 0x000000, dark)));
+            }
+        }
+        int fadeBase = blendHex(bottom, 0x000000, 0.10);
+        for (int i = 0; i < 10; i++) {
+            double remain = 1.0 - i / 10.0;
+            double weight = (day ? 0.32 : 0.30) * remain * remain;
+            addRR(x, y + h + i * 2, w, 2, 0,
+                    colorHex(blendHex(rail, fadeBase, weight)));
+        }
+    }
+
+    private void addRailShadow() {
+        int cols = 6;
+        for (int i = 0; i < cols; i++) {
+            int x0 = 12 * i / cols, x1 = 12 * (i + 1) / cols;
+            double t = cols <= 1 ? 0 : i / (double) (cols - 1);
+            int c = day ? blendHex(0xC6C6C6, 0x000000, 0.04 + 0.10 * t)
+                    : blendHex(0x0E0E0E, 0x000000, 0.58 + 0.42 * t);
+            addRR(x0, 16, Math.max(1, x1 - x0), H - 32, 0, colorHex(c));
+        }
+    }
     private Color accentFg() {
         double lum = 0.299 * ((accentRgb >> 16) & 255) + 0.587 * ((accentRgb >> 8) & 255) + 0.114 * (accentRgb & 255);
         return lum > 150 ? color(16, 16, 16) : color(250, 250, 250);
@@ -115,6 +194,7 @@ final class DvrPage {
     private int tab = 0;              // 0 实时画面 1 我的文件 2 设置
     private int category = 0;         // 0 普通录像 1 紧急录像 2 照片
     private int page = 0;
+    private boolean sortNewest = true;
     private boolean selecting;
     private final Set<String> selected = new HashSet<>();
     private boolean connected;
@@ -159,6 +239,7 @@ final class DvrPage {
     private boolean overlayConnect;
     private String connError = "";
     private int connGen;
+    private int hbFails;
     private String deviceModel = dvr.defaultModel();
     private String deviceVersion = "";
     private long sdCapacityKb;
@@ -182,7 +263,8 @@ final class DvrPage {
     private long liveFrameSeq;
     private long livePaintSeq;
     private byte[] livePaintBuf;
-    private byte[] livePaintSpare;
+    private byte[][] livePaintPool = new byte[4][];
+    private int livePaintPoolIdx;
     private long liveLastPostNs;
     private final AtomicBoolean liveUiPosted = new AtomicBoolean(false);
     private final List<WidgetModel> liveOverlayLabels = new ArrayList<>();
@@ -532,6 +614,19 @@ final class DvrPage {
     }
 
     /** 保持页面位于系统浮层下方；HMI 如果重排了根容器，重新插回原层级。 */
+    void resumeVisible() {
+        if (!attached) return;
+        try {
+            yielded = false;
+            view.set_visible(true);
+            if (dockHome != null) dockHome.set_visible(true);
+            ensureOnTop();
+            view.invalidate();
+        } catch (Throwable error) {
+            DvrAgent.log("DVR_RESUME_ERR " + error);
+        }
+    }
+
     void ensureOnTop() {
         if (!attached) return;
         WidgetModel[] current = host.getChildren();
@@ -629,8 +724,8 @@ final class DvrPage {
         else if (max == g) h = (2 + (b - r) / (max - min)) / 6f;
         else h = (4 + (r - g) / (max - min)) / 6f;
         if (h < 0) h += 1;
-        s = Math.max(s, 0.55f);
-        v = Math.max(v, 0.86f);
+        s = Math.max(s, 0.42f);
+        v = Math.max(0.56f, Math.min(0.94f, v));
         float i = (float) Math.floor(h * 6), f = h * 6 - i;
         float p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
         float nr, ng, nb;
@@ -690,6 +785,7 @@ final class DvrPage {
             addRR(0, 0, W, H, 0, bg());
             addShapeLayer();
             if (playerIndex >= 0) {
+                if (!playFullscreen) buildSidebar(1);
                 buildPlayer();
                 apply();
                 return;
@@ -709,7 +805,7 @@ final class DvrPage {
                 apply();
                 return;
             }
-            buildHeader();
+            buildSidebar(tab);
             if (tab == 0) buildLive();
             else if (tab == 1) buildFiles();
             else buildSettings();
@@ -747,57 +843,116 @@ final class DvrPage {
                 + " inv=" + (t3 - t2) / 1_000_000L + " total=" + (t3 - t0) / 1_000_000L);
     }
 
-    private void buildHeader() {
-        label("Title", "行车记录仪", 44, 16, 300, 50, 38, fg(), 0, 1, FONT_HEAD);
+    private static final int NAV_W = 124;
 
-        // 页签在标题与右侧按钮之间居中排列
-        int closeW = 104, closeX = W - 44 - closeW;
-        addRR(closeX, 28, closeW, 48, 24, card());
-        addClickable("Close", "退出", closeX, 28, closeW, 48, 24, fg(), 1, this::close);
+    private void buildSidebar(int active) {
+        // 侧栏按原厂：顶部直角，左下角保留约 16px 圆角，右侧 1px 暗分界线
+        addRR(16, 0, NAV_W - 16, H, 0, railBg());
+        addRR(0, 0, 16, H - 16, 0, railBg());
+        addCircle(16, H - 16, 16, railBg());
+        addRR(NAV_W - 1, 0, 1, H, 0, railEdge());
 
-        int tabH = 50, tabGap = 10, tabY = 28;
-        int[] widths = {156, 156, 124};
-        String[] names = {"实时画面", "我的文件", "设置"};
-        int total = widths[0] + widths[1] + widths[2] + tabGap * 2;
-        int x = (344 + closeX - total) / 2;
+        String[] names = { "实时画面", "我的文件", "设置" };
+        int itemH = 132;
         for (int i = 0; i < 3; i++) {
             final int idx = i;
-            drawTabPill("Tab" + i, names[i], x, tabY, widths[i], tabH, tab == i, () -> {
-                if (tab == idx) return;
-                tab = idx;
-                selecting = false;
-                overlayChoiceKey = null;
-                if (connected) {
-                    if (idx == 0) startLiveStream(); else stopLiveStream();
-                }
-                rebuild();
-            });
-            x += widths[i] + tabGap;
+            int yy = i * itemH;
+            boolean sel = active == i;
+            Color itemBg = sel ? accent() : railBg();
+            if (sel) addActiveNavTile(0, yy, NAV_W, itemH);
+            int cy = yy + 48;
+            if (sel) {
+                // 选中态：与原厂一致，直接用黑色线图标压在主题色选中块上，不加黑圆底
+                drawSidebarIcon(i, NAV_W / 2, cy, color(0, 0, 0), accent());
+            } else {
+                drawSidebarIcon(i, NAV_W / 2, cy, fg(), railBg());
+            }
+            label("Nav" + i, names[i], 4, yy + 78, NAV_W - 8, 28, 20,
+                    sel ? color(0, 0, 0) : fg(), 1, 1, sel ? FONT_BOLD : FONT);
+            addClickable("NavHit" + i, "", 0, yy, NAV_W, itemH, 18, fg(), 1, () -> switchTab(idx));
         }
+
+        // 底部只保留经典电源关闭图标；整块底部栏都是触摸区域
+        int exitH = 132, exitY = H - exitH;
+        Color footFg = day ? color(44, 44, 48) : color(196, 196, 200);
+        drawPowerIcon(NAV_W / 2, exitY + 58, footFg, railBg());
+        addClickable("SideExitHit", "", 0, exitY, NAV_W, exitH, 18, fg(), 1, this::close);
+    }
+
+    /** 经典电源关闭图标：圆环顶部留口 + 中间竖杠，单张透明位图一次绘制。 */
+    private void drawPowerIcon(int cx, int cy, Color col, Color bgCol) {
+        int R = 19, box = 52;
+        shapes.add(new Shape(2, cx - box / 2, cy - box / 2, box, box, R, col));
+    }
+
+    private void buildHeader() {
+        int hx = 152, hy = 18;
+        String title = tab == 0 ? "实时画面" : (tab == 1 ? "我的文件" : "设置");
+        label("PageTitle", title, hx, hy, 520, 52, 34, fg(), 0, 1, FONT_BOLD);
+        int ew = 106, eh = 48, ex = W - 36 - ew, ey = 20;
+        addRR(ex, ey, ew, eh, eh / 2, day ? color(224, 226, 230) : color(46, 46, 50));
+        addClickable("TopClose", "退出", ex, ey, ew, eh, 21, day ? fg() : color(222, 224, 228), 1, this::close, FONT_BOLD);
+    }
+
+    private void drawSidebarIcon(int kind, int cx, int cy, Color col, Color bgCol) {
+        if (kind == 0) {
+            // 摄像机：干净的空心机身 + 镜头环 + 取景块
+            addRR(cx - 26, cy - 15, 40, 30, 9, col);
+            addRR(cx - 21, cy - 10, 30, 20, 5, bgCol);
+            addCircle(cx - 6, cy, 8, col);
+            addCircle(cx - 6, cy, 4, bgCol);
+            addRR(cx + 18, cy - 8, 9, 16, 4, col);
+        } else if (kind == 1) {
+            // 文件夹轮廓 + 两条简洁内页线
+            addRR(cx - 22, cy - 19, 20, 12, 4, col);
+            addRR(cx - 25, cy - 12, 50, 32, 9, col);
+            addRR(cx - 21, cy - 8, 42, 24, 5, bgCol);
+            addRR(cx - 14, cy - 2, 28, 3, 1, col);
+            addRR(cx - 14, cy + 6, 20, 3, 1, col);
+        } else {
+            // 三条滑杆 + 空心滑块（照搬系统设置图标结构）
+            addRR(cx - 24, cy - 15, 48, 4, 2, col);
+            addRR(cx - 24, cy - 2, 48, 4, 2, col);
+            addRR(cx - 24, cy + 11, 48, 4, 2, col);
+            addRR(cx + 7, cy - 20, 12, 14, 4, col);
+            addRR(cx + 10, cy - 16, 6, 6, 2, bgCol);
+            addRR(cx - 16, cy - 7, 12, 14, 4, col);
+            addRR(cx - 13, cy - 3, 6, 6, 2, bgCol);
+            addRR(cx + 0, cy + 6, 12, 14, 4, col);
+            addRR(cx + 3, cy + 10, 6, 6, 2, bgCol);
+        }
+    }
+
+    private void switchTab(int idx) {
+        if (tab == idx && playerIndex < 0 && overlayChoiceKey == null) return;
+        tab = idx;
+        selecting = false;
+        overlayChoiceKey = null;
+        if (playerIndex >= 0) {
+            stopPlayback();
+            playerIndex = -1;
+        }
+        if (connected) {
+            if (idx == 0) startLiveStream(); else stopLiveStream();
+        }
+        rebuild();
     }
 
     private void drawTabPill(String id, String caption, int x, int y, int w, int h, boolean sel, Runnable action) {
-        addRR(x, y, w, h, h / 2, sel ? accent() : card());
-        addClickable(id, caption, x, y, w, h, 24, sel ? accentFg() : muted(), 1, action, sel ? FONT_BOLD : FONT);
+        addRR(x, y, w, h, h / 2, sel ? accent() : tile());
+        addClickable(id, caption, x, y, w, h, 18, sel ? accentFg() : muted(), 1, action, sel ? FONT_BOLD : FONT);
     }
 
     private void buildFooter() {
-        if (actionMsg.isEmpty()) return;
-        // 实时预览页：提示浮在视频画面底部居中，不再占用底部一行
-        if (tab == 0 && !liveFullscreen && playerIndex < 0 && !overlayConnect && overlayChoiceKey == null) {
-            int x0 = 44, y0 = 112, x1 = W - 44, y1 = H - 24;
-            int bw = x1 - x0;
-            int vx = x0 + 300 + 18, vw = bw - 300 - 18, vh = y1 - y0;
-            int pw = Math.min(vw - 48, 680);
-            int px = vx + (vw - pw) / 2, py = y0 + vh - 84;
-            addRR(px, py, pw, 42, 21, overlayBg());
-            label("Foot", actionMsg, px + 20, py + 4, pw - 40, 34, 20, color(245, 245, 247), 1);
-            return;
-        }
-        int x0 = 44, x1 = W - 44;
-        int fy = H - 58;
-        addRR(x0, fy, x1 - x0, 36, 18, card());
-        label("Foot", actionMsg, x0 + 20, fy + 2, x1 - x0 - 40, 32, 19, fg(), 0);
+        if (actionMsg.isEmpty() || playerIndex >= 0) return;
+        Color toastBg = overlayBg();
+        Color toastFg = light();
+        // 提示统一用浮层胶囊：其它页浮在右侧面板底部居中
+        int pw = Math.min(520, W - 180 - 40);
+        int px = 152 + (W - 180 - pw) / 2;
+        int py = (tab == 0 && !liveFullscreen) ? (H - 24 - 110) : (H - 24 - 54);
+        addRR(px, py, pw, 40, 20, toastBg);
+        label("Foot", actionMsg, px + 16, py, pw - 32, 40, 15, toastFg, 1);
     }
 
     // 实时画面全屏预览：视频铺满整页，只保留左上角状态和右上角退出按钮
@@ -806,18 +961,18 @@ final class DvrPage {
         addVideoLayer(0, 0, W, H, true);
         addShapeLayer(shapes.size());
         if (connected) {
-            addRR(28, 26, 218, 46, 23, overlayBg());
-            addCircle(54, 49, 6, red());
+            addRR(24, 22, 190, 44, 22, overlayBg());
+            addCircle(48, 44, 6, red());
             String rec = String.format("REC  %02d:%02d", recSeconds / 60, recSeconds % 60);
-            recTimeLabel = label("RecTime", rec, 70, 26, 168, 46, 22, fg(), 0);
+            recTimeLabel = label("RecTime", rec, 64, 22, 142, 44, 18, light(), 0, 1, FONT_BOLD);
         }
         if (!liveFrameShown) {
-            liveOverlayLabels.add((WidgetModel) label("LiveTitle", "记录仪已连接", 0, H / 2 - 54, W, 50, 38, fg(), 1, 1, FONT_BOLD));
-            liveOverlayLabels.add((WidgetModel) label("LiveHint", "正在启动实时画面…", 0, H / 2 + 4, W, 34, 22, muted(), 1));
+            liveOverlayLabels.add((WidgetModel) label("LiveTitle", "记录仪已连接", 0, H / 2 - 54, W, 50, 34, light(), 1, 1, FONT_BOLD));
+            liveOverlayLabels.add((WidgetModel) label("LiveHint", "正在启动实时画面…", 0, H / 2 + 4, W, 34, 20, color(160, 172, 190), 1));
         }
-        int fsW = 176, fsH = 50, fsX = W - 36 - fsW, fsY = 28;
-        addRR(fsX, fsY, fsW, fsH, fsH / 2, accent());
-        addClickable("LiveFullscreenExit", "退出全屏", fsX, fsY, fsW, fsH, 24, accentFg(), 1, () -> {
+        int fsW = 150, fsH = 54, fsX = W - 28 - fsW, fsY = H - 84;
+        addRR(fsX, fsY, fsW, fsH, 27, accent());
+        addClickable("LiveFullscreenExit", "退出全屏", fsX, fsY, fsW, fsH, 19, accentFg(), 1, () -> {
             liveFullscreen = false;
             rebuild();
         }, FONT_BOLD);
@@ -825,105 +980,69 @@ final class DvrPage {
 
     // ---------- 实时画面 ----------
     private void buildLive() {
-        int x0 = 44, y0 = 112, x1 = W - 44, y1 = H - 24;
-        int bw = x1 - x0;
-        // 左侧栏：顶部大号连接/断开按钮，下面三块小卡片（存储卡 / 拍照 / 紧急录像）
-        int sideW = 300, sideGap = 18;
-        int areaBottom = y1;
-        int sx = x0;
-        int vx = x0 + sideW + sideGap, vy = y0, vw = bw - sideW - sideGap, vh = areaBottom - y0;
-        addRR(vx, vy, vw, vh, 28, screenBg());
-        addVideoLayer(vx, vy, vw, vh);
-        addShapeLayer(shapes.size()); // 视频之上的状态胶囊/按钮底色，避免被实时画面盖住
+        int X = 152, Y = 14, VW = W - 168, VH = H - 28;
+        Color sub = color(160, 172, 190);
+        addRR(X, Y, VW, VH, 0, screenBg());
+        // 实时画面同样铺满区域，按底部对齐裁掉上方多余部分，避免两侧留黑边并保住底部时间水印
+        addVideoLayer(X, Y, VW, VH, true);
+        addShapeLayer(shapes.size()); // 视频之上的胶囊/按钮，避免被实时画面盖住
 
-        // 左上角状态胶囊
+        // 左上角状态胶囊（仅已连接显示 REC；连接中不再单独放左上角胶囊）
         if (connected) {
-            addRR(vx + 24, vy + 22, 218, 46, 23, overlayBg());
-            addCircle(vx + 50, vy + 45, 6, red());
+            addRR(X + 24, Y + 22, 190, 44, 22, overlayBg());
+            addCircle(X + 50, Y + 44, 6, red());
             String rec = String.format("REC  %02d:%02d", recSeconds / 60, recSeconds % 60);
-            recTimeLabel = label("RecTime", rec, vx + 66, vy + 22, 168, 46, 22, fg(), 0);
-        } else if (connecting) {
-            addRR(vx + 24, vy + 22, 218, 46, 23, overlayBg());
-            addCircle(vx + 50, vy + 45, 6, accent());
-            label("ConnState", "正在连接…", vx + 66, vy + 22, 168, 46, 22, fg(), 0);
-        } else {
-            addRR(vx + 24, vy + 22, 198, 46, 23, overlayBg());
-            addCircle(vx + 50, vy + 45, 6, muted2());
-            label("ConnState", "未连接", vx + 66, vy + 22, 146, 46, 22, muted(), 0);
+            recTimeLabel = label("RecTime", rec, X + 66, Y + 22, 138, 44, 18, light(), 0, 1, FONT_BOLD);
         }
 
-        // 右上角主操作：连接/断开已放到右侧栏顶部，这里只保留全屏
-        int actH = 52;
-        int actY = vy + 20;
+        // 右上角：断开 + 全屏（连接相关操作不再放左侧栏）
         if (connected) {
-            int fsW = 112;
-            int fsX = vx + vw - 24 - fsW;
-            addRR(fsX, actY, fsW, actH, actH / 2, accent());
-            addClickable("LiveFullscreen", "全屏", fsX, actY, fsW, actH, 23, accentFg(), 1, () -> {
+            int fsW = 112, fsH = 44, fsX = X + VW - 24 - fsW, fsY = Y + 22;
+            int dsW = 112, dsX = fsX - 12 - dsW;
+            addRR(dsX, fsY, dsW, fsH, 22, overlayBg());
+            addClickable("LiveDisconnect", "断开", dsX, fsY, dsW, fsH, 18, light(), 1, this::stopPreview, FONT_BOLD);
+            addRR(fsX, fsY, fsW, fsH, 22, accent());
+            addClickable("LiveFullscreen", "全屏", fsX, fsY, fsW, fsH, 18, accentFg(), 1, () -> {
                 liveFullscreen = true;
                 rebuild();
             }, FONT_BOLD);
         }
 
-        // 中央提示
-        int cy = vy + vh / 2;
+        // 中央状态区：未连接 / 连接中+取消 / 失败+重新连接 都集中在这里分行显示
+        int cy = Y + VH / 2;
         if (connected) {
             if (!liveFrameShown) {
-                liveOverlayLabels.add((WidgetModel) label("LiveTitle", "记录仪已连接", vx, cy - 54, vw, 50, 38, fg(), 1, 1, FONT_BOLD));
-                liveOverlayLabels.add((WidgetModel) label("LiveHint", "正在启动实时画面…", vx, cy + 4, vw, 34, 22, muted(), 1));
+                liveOverlayLabels.add((WidgetModel) label("LiveTitle", "记录仪已连接", X, cy - 54, VW, 50, 34, light(), 1, 1, FONT_BOLD));
+                liveOverlayLabels.add((WidgetModel) label("LiveHint", "正在启动实时画面…", X, cy + 4, VW, 34, 20, sub, 1));
             }
-            label("LiveDevice", "当前记录仪型号：" + deviceModel,
-                    vx, vy + vh - 42, vw - 24, 28, 18, muted2(), 2);
         } else if (connecting) {
-            label("Connecting", "正在连接记录仪…", vx, cy - 54, vw, 50, 34, fg(), 1, 1, FONT_BOLD);
-            label("ConnSub", "正在连接热点 " + ssidText(), vx, cy + 2, vw, 34, 23, muted(), 1);
-            label("ConnTip", "请稍候，约 5–15 秒", vx, cy + 42, vw, 30, 19, muted2(), 1);
+            label("Connecting", "正在连接记录仪…", X, cy - 96, VW, 50, 32, light(), 1, 1, FONT_BOLD);
+            label("ConnSub", "正在连接热点 " + ssidText(), X, cy - 40, VW, 34, 21, sub, 1);
+            label("ConnTip", "请稍候，约 5–15 秒", X, cy, VW, 30, 18, sub, 1);
+            int cw = 168, chh = 54, cx = X + (VW - cw) / 2, cty = cy + 48;
+            addRR(cx, cty, cw, chh, 27, overlayBg());
+            addClickable("CancelConn", "取消", cx, cty, cw, chh, 21, light(), 1, this::stopPreview, FONT_BOLD);
+        } else if (!connError.isEmpty()) {
+            String failTitle = connError.startsWith("记录仪连接已断开") ? "连接已断开" : "连接失败";
+            label("ConnFailTitle", failTitle, X, cy - 92, VW, 48, 32, light(), 1, 1, FONT_BOLD);
+            label("ConnSub", connError, X + 60, cy - 36, VW - 120, 34, 20, red(), 1);
+            int rw = 204, rh = 58, rx = X + (VW - rw) / 2, ry = cy + 34;
+            addRR(rx, ry, rw, rh, 29, accent());
+            addClickable("Reconnect", "重新连接", rx, ry, rw, rh, 23, accentFg(), 1, this::confirmConnect, FONT_BOLD);
         } else {
-            label("Disconnected", "记录仪未连接", vx, cy - 54, vw, 50, 34, fg(), 1, 1, FONT_BOLD);
-            label("ConnSub", "点击右上角“连接记录仪”开始连接", vx, cy + 2, vw, 34, 23, muted(), 1);
-            label("ConnTip", connError.isEmpty() ? "仅手动确认后连接，不会自动切换网络" : connError,
-                    vx, cy + 42, vw, 30, 19, connError.isEmpty() ? muted2() : red(), 1);
+            int bigW = 264, bigH = 74, bigX = X + (VW - bigW) / 2, bigY = cy - bigH / 2;
+            addRR(bigX, bigY, bigW, bigH, 37, accent());
+            addClickable("ConnectBig", "点击连接", bigX, bigY, bigW, bigH, 26, accentFg(), 1, this::startConnect, FONT_BOLD);
         }
 
-        // 左侧栏内容：大号连接/断开按钮 + 三块较小的卡片
-        int sideH = areaBottom - y0;
-        int tileGap = 12;
-        int btnH = 128, tileH = 124;
-        int colTop = y0 + Math.max(0, (sideH - (btnH + tileH * 3 + tileGap * 3)) / 2);
-        int colBottom = colTop + btnH + tileH * 3 + tileGap * 3;
+        // 存储卡状态只在已连接时浮在实时画面上；未连接不重复提示
+        int sw = 440, sh = 52, sx = X + (VW - sw) / 2, sy = Y + VH - 72;
         if (connected) {
-            addRR(sx, colTop, sideW, btnH, 28, tile());
-            addClickable("StopPrev", "断开记录仪", sx, colTop, sideW, btnH, 26, fg(), 1, this::stopPreview, FONT_BOLD);
-        } else if (connecting) {
-            addRR(sx, colTop, sideW, btnH, 28, card());
-            addClickable("StopPrev", "取消连接", sx, colTop, sideW, btnH, 26, fg(), 1, this::stopPreview, FONT_BOLD);
-        } else {
-            addRR(sx, colTop, sideW, btnH, 28, accent());
-            addClickable("Connect", "连接记录仪", sx, colTop, sideW, btnH, 26, accentFg(), 1, this::startConnect, FONT_BOLD);
+            boolean hasStore = sdCapacityKb > 0;
+            addCircle(sx + 28, sy + 26, 6, hasStore ? green() : color(120, 132, 150));
+            String storeText = hasStore ? ("存储卡 " + storageSummary() + " · 正常") : "存储卡 未检测到存储卡";
+            label("StoreText", storeText, sx + 44, sy, sw - 60, sh, 17, hasStore ? light() : sub, 0);
         }
-
-        int ty1 = colTop + btnH + tileGap;
-        int ty2 = ty1 + tileH + tileGap;
-        int ty3 = ty2 + tileH + tileGap;
-        addRR(sx, ty1, sideW, tileH, 22, card());
-        label("StoreHead", "存储卡", sx + 20, ty1 + 10, 140, 24, 17, muted2(), 0);
-        boolean hasStore = connected && sdCapacityKb > 0;
-        label("StoreVal", hasStore ? storageSummary() : "— —", sx + 20, ty1 + 36, sideW - 40, 32, 22,
-                hasStore ? fg() : muted2(), 0, 1, FONT_BOLD);
-        addCircle(sx + 24, ty1 + tileH - 26, 4, hasStore ? green() : muted2());
-        label("StoreOk", hasStore ? "正常" : (connected ? "未检测到存储卡" : "未连接"), sx + 36, ty1 + tileH - 40, 200, 24, 16,
-                hasStore ? muted() : muted2(), 0);
-
-        boolean act = connected;
-        addRR(sx, ty2, sideW, tileH, 22, act ? tile() : card());
-        addClickable("Snap", "", sx, ty2, sideW, tileH, 20, fg(), 1, this::snap);
-        label("SnapT", "拍照", sx + 20, ty2 + 16, sideW - 40, 34, 26, act ? fg() : muted2(), 0, 1, FONT_BOLD);
-        label("SnapS", "保存当前预览截图", sx + 20, ty2 + 58, sideW - 40, 22, 16, act ? muted() : muted2(), 0);
-
-        addRR(sx, ty3, sideW, tileH, 22, act ? red() : card());
-        addClickable("Sos", "", sx, ty3, sideW, tileH, 20, fg(), 1, this::emergency);
-        label("SosT", "紧急录像", sx + 20, ty3 + 16, sideW - 40, 34, 26, act ? color(255, 246, 244) : muted2(), 0, 1, FONT_BOLD);
-        label("SosS", "碰撞触发 · 灵敏度设置", sx + 20, ty3 + 58, sideW - 40, 22, 16, act ? color(255, 224, 220) : muted2(), 0);
     }
 
     private String ssidText() {
@@ -947,48 +1066,36 @@ final class DvrPage {
         if (connecting || connected) return;
         connecting = true;
         connError = "";
+        hbFails = 0;
         final int gen = ++connGen;
         rebuild();
         NET.execute(() -> {
+            long t0 = System.nanoTime();
             String wifi = dvr.wifiConnect();
-            DvrAgent.log("DVR_WIFI_RESULT " + wifi);
+            long tWifi = (System.nanoTime() - t0) / 1_000_000L;
+            DvrAgent.log("DVR_WIFI_RESULT ms=" + tWifi + " " + wifi);
             DvrAdapter.Info info = null;
-            DvrAdapter.Lists lists = null;
-            DvrAdapter.SettingsSchema loadedSettings = null;
             if (wifi.startsWith("CONNECTED")) {
                 for (int attempt = 0; attempt < 3 && info == null; attempt++) {
                     try {
-                        if (attempt > 0) Thread.sleep(800);
+                        if (attempt > 0) Thread.sleep(400);
+                        long ti = System.nanoTime();
                         info = dvr.fetchInfo();
+                        DvrAgent.log("DVR_INFO_MS ms=" + (System.nanoTime() - ti) / 1_000_000L);
                     } catch (Throwable error) {
                         DvrAgent.log("DVR_INFO_ERR attempt=" + attempt + " " + error);
                     }
                 }
-                if (info != null) {
-                    try {
-                        lists = dvr.fetchLists();
-                    } catch (Throwable error) {
-                        DvrAgent.log("DVR_LIST_ERR " + error);
-                        lists = new DvrAdapter.Lists();
-                    }
-                    try {
-                        loadedSettings = dvr.fetchSettings();
-                    } catch (Throwable error) {
-                        DvrAgent.log("DVR_SETTINGS_ERR " + error);
-                    }
-                }
             }
             final DvrAdapter.Info fInfo = info;
-            final DvrAdapter.Lists fLists = lists;
-            final DvrAdapter.SettingsSchema fSettings = loadedSettings;
             final String wifiResult = wifi;
-            DvrAgent.later(() -> {
-                if (gen != connGen || !connecting) {
-                    NET.execute(() -> dvr.wifiDisconnect());
-                    return;
-                }
-                connecting = false;
-                if (fInfo == null) {
+            if (fInfo == null) {
+                DvrAgent.later(() -> {
+                    if (gen != connGen || !connecting) {
+                        NET.execute(() -> dvr.wifiDisconnect());
+                        return;
+                    }
+                    connecting = false;
                     connected = false;
                     NET.execute(() -> dvr.wifiDisconnect());
                     connError = wifiResult.startsWith("FAILED")
@@ -996,14 +1103,56 @@ final class DvrPage {
                             : "已连上热点，但读取记录仪接口失败";
                     DvrAgent.log("DVR_CONNECT_FAIL wifi=" + wifiResult);
                     rebuild();
+                });
+                return;
+            }
+            // 先让界面进入“已连接”并立即起实时流，列表和设置并行在后台补上，不再串行等待
+            final long readyMs = (System.nanoTime() - t0) / 1_000_000L;
+            DvrAgent.later(() -> {
+                if (gen != connGen || !connecting) {
+                    NET.execute(() -> dvr.wifiDisconnect());
                     return;
                 }
+                connecting = false;
                 connected = true;
                 connError = "";
                 deviceModel = fInfo.model;
                 deviceVersion = fInfo.version;
                 sdCapacityKb = fInfo.capacityKb;
                 sdSpareKb = fInfo.spareKb;
+                category = 0;
+                page = 0;
+                selected.clear();
+                recSeconds = 0;
+                liveFrame = null;
+                liveFrameShown = false;
+                actionMsg = "";
+                rebuild();
+                startLiveStream();
+                tickRec(++recGen);
+                startHeartbeat(gen);
+                DvrAgent.log("DVR_CONNECTED_UI ms=" + readyMs + " model=" + deviceModel);
+            });
+            final DvrAdapter.Lists[] listsBox = new DvrAdapter.Lists[1];
+            final DvrAdapter.SettingsSchema[] settingsBox = new DvrAdapter.SettingsSchema[1];
+            Thread tl = new Thread(() -> {
+                try { listsBox[0] = dvr.fetchLists(); }
+                catch (Throwable error) { DvrAgent.log("DVR_LIST_ERR " + error); listsBox[0] = new DvrAdapter.Lists(); }
+            }, "DvrLoadLists");
+            Thread ts = new Thread(() -> {
+                try { settingsBox[0] = dvr.fetchSettings(); }
+                catch (Throwable error) { DvrAgent.log("DVR_SETTINGS_ERR " + error); }
+            }, "DvrLoadSettings");
+            tl.setDaemon(true); ts.setDaemon(true);
+            long tb = System.nanoTime();
+            tl.start(); ts.start();
+            try { tl.join(8000); } catch (InterruptedException ignored) {}
+            try { ts.join(3000); } catch (InterruptedException ignored) {}
+            DvrAgent.log("DVR_BG_LOAD_MS ms=" + (System.nanoTime() - tb) / 1_000_000L);
+            final DvrAdapter.Lists fLists = listsBox[0];
+            final DvrAdapter.SettingsSchema fSettings = settingsBox[0];
+            DvrAgent.later(() -> {
+                if (gen != connGen || !connected) return;
                 if (fLists != null) {
                     normalFiles = fLists.normal;
                     eventFiles = fLists.event;
@@ -1017,20 +1166,11 @@ final class DvrPage {
                     resolution = resItem == null ? "—" : resItem.displayValue();
                     DvrAgent.log("DVR_SETTINGS_APPLIED items=" + fSettings.items.size() + " res=" + resolution);
                 }
-                category = 0;
-                page = 0;
-                selected.clear();
-                recSeconds = 0;
-                liveFrame = null;
-                liveFrameShown = false;
-                actionMsg = "";
-                rebuild();
-                startLiveStream();
-                DvrAgent.log("DVR_CONNECTED model=" + deviceModel + " ver=" + deviceVersion
+                DvrAgent.log("DVR_CONNECTED_BG totalMs=" + (System.nanoTime() - t0) / 1_000_000L
                         + " normal=" + (normalFiles == null ? 0 : normalFiles.length)
                         + " event=" + (eventFiles == null ? 0 : eventFiles.length)
                         + " photo=" + (photoFiles == null ? 0 : photoFiles.length));
-                tickRec(++recGen);
+                if (tab == 1) rebuild(); // 正在“我的文件”页时把列表刷出来
             });
         });
     }
@@ -1051,12 +1191,55 @@ final class DvrPage {
         }), 1000, TimeUnit.MILLISECONDS);
     }
 
+    /** 轻量心跳：每隔 4 秒查一次记录仪接口，连续两次失败才判为断线，避免偶发超时误报。 */
+    private void startHeartbeat(final int gen) {
+        TIMER.schedule(() -> {
+            if (!connected || gen != connGen) return;
+            NET.execute(() -> {
+                boolean ok;
+                try {
+                    ok = dvr.fetchInfo() != null;
+                } catch (Throwable error) {
+                    ok = false;
+                }
+                final boolean good = ok;
+                DvrAgent.later(() -> {
+                    if (!connected || gen != connGen) return;
+                    if (good) {
+                        hbFails = 0;
+                    } else if (++hbFails >= 2) {
+                        onLinkLost(gen);
+                    }
+                });
+            });
+            startHeartbeat(gen);
+        }, 4000, TimeUnit.MILLISECONDS);
+    }
+
+    /** 已连接后检测到记录仪掉线：停止实时流和热点，中央回到失败/重新连接状态。 */
+    private void onLinkLost(final int gen) {
+        if (!connected || gen != connGen) return;
+        connGen++;
+        recGen++;
+        connected = false;
+        connecting = false;
+        hbFails = 0;
+        connError = "记录仪连接已断开，请检查电源后重试";
+        liveFrame = null;
+        liveFrameShown = false;
+        stopLiveStream();
+        NET.execute(() -> dvr.wifiDisconnect());
+        DvrAgent.log("DVR_LINK_LOST");
+        rebuild();
+    }
+
     private void stopPreview() {
         liveFullscreen = false;
         boolean hadLink = connected || connecting;
         connGen++;
         connecting = false;
         connected = false;
+        hbFails = 0;
         overlayConnect = false;
         connError = "";
         recGen++;
@@ -1078,14 +1261,17 @@ final class DvrPage {
             liveFrameSeq = 0;
             livePaintSeq = -1;
             livePaintBuf = null;
-            livePaintSpare = null;
+            livePaintPool = new byte[4][];
+            livePaintPoolIdx = 0;
         }
         liveLastPostNs = 0L;
         liveOverlayLabels.clear();
         livePaints = 0;
         boolean ok = liveStream.start((frame, w, h) -> {
             synchronized (liveLock) {
-                liveFrame = frame;
+                // 生产者帧缓冲会循环复用：进入页面锁后立刻复制一份自有副本，避免 UI 异步绘制时读到被下一帧覆盖的半截数据（碎屏/花屏）
+                if (liveFrame == null || liveFrame.length != frame.length) liveFrame = new byte[frame.length];
+                System.arraycopy(frame, 0, liveFrame, 0, frame.length);
                 liveFrameW = w;
                 liveFrameH = h;
                 liveFrameSeq++;
@@ -1144,43 +1330,6 @@ final class DvrPage {
         }), 3, TimeUnit.SECONDS);
     }
 
-    private void snap() {
-        if (!connected) return;
-        DvrAgent.log("DVR_SNAP_DEVICE_REQUEST");
-        flashAction("正在让记录仪拍照并保存到存储卡…");
-        rebuild();
-        NET.execute(() -> {
-            String msg;
-            DvrAdapter.Lists refreshed = null;
-            try {
-                boolean ok = dvr.snapshot();
-                if (ok) {
-                    try { refreshed = dvr.fetchLists(); } catch (Throwable error) { DvrAgent.log("DVR_SNAP_REFRESH_ERR " + error); }
-                    msg = "已保存到记录仪存储卡";
-                } else {
-                    msg = "拍照失败：记录仪未返回成功";
-                }
-            } catch (Throwable error) {
-                DvrAgent.log("DVR_SNAP_ERR " + error);
-                msg = "拍照失败：" + error.getMessage();
-            }
-            final String out = msg;
-            final DvrAdapter.Lists listsOut = refreshed;
-            DvrAgent.later(() -> {
-                if (!attached || !connected) return;
-                if (listsOut != null) {
-                    normalFiles = listsOut.normal;
-                    eventFiles = listsOut.event;
-                    photoFiles = listsOut.photo;
-                    fileIdx.clear();
-                    fileIdx.putAll(listsOut.idxByName);
-                }
-                flashAction(out);
-                rebuild();
-            });
-        });
-    }
-
     private void emergency() {
         if (!connected) return;
         // MINI3S 没有手动紧急录像加锁接口，紧急录像由碰撞感应自动触发；这里直接跳到设置调灵敏度
@@ -1198,138 +1347,91 @@ final class DvrPage {
 
     // ---------- 我的文件 ----------
     private String[] currentList() {
-        return category == 0 ? normalFiles : category == 1 ? eventFiles : photoFiles;
+        String[] base = category == 0 ? normalFiles : category == 1 ? eventFiles : photoFiles;
+        if (base == null) return new String[0];
+        String[] out = Arrays.copyOf(base, base.length);
+        Arrays.sort(out, (a, b) -> {
+            int c = timestamp14(a).compareTo(timestamp14(b));
+            return sortNewest ? -c : c;
+        });
+        return out;
     }
 
     private int perPage() { return 8; }
 
     private void buildFiles() {
-        int x0 = 44, x1 = W - 44, bw = x1 - x0;
-        // 第一行：分类 + 选择 / 排序
+        int X = 152, Y = 14, VW = W - 168, VH = H - 28;
+        addRR(X, Y, VW, VH, 40, card());
+        int px = X + 28, pw = VW - 56;
+
+        // 第一行：分类 + 排序（点击可切换最新/最早）
         String[] names = {"普通录像", "紧急录像", "照片"};
-        int catW = 142, catGap = 10;
-        for (int i = 0; i < 3; i++) {
+        int catW = 118, catH = 46, catGap = 10, catY = Y + 26;
+        for (int i = 0; i < names.length; i++) {
             final int idx = i;
-            int cx = x0 + i * (catW + catGap);
-            drawTabPill("Cat" + i, names[i], cx, 112, catW, 48, i == category, () -> {
+            drawTabPill("Cat" + i, names[i], px + i * (catW + catGap), catY, catW, catH, i == category, () -> {
                 category = idx;
                 page = 0;
-                selected.clear();
                 rebuild();
             });
         }
-        int selW = 122, sortW = 134;
-        int sortX = x1 - selW - 10 - sortW;
-        int selX = x1 - selW;
-        addRR(sortX, 112, sortW, 48, 24, card());
-        addClickable("Sort", "最新 ↓", sortX, 112, sortW, 48, 23, muted(), 1, () -> {});
-        addRR(selX, 112, selW, 48, 24, selecting ? accent() : card());
-        addClickable("SelectMode", selecting ? "完成" : "选择", selX, 112, selW, 48, 23,
-                selecting ? accentFg() : fg(), 1, () -> {
-                    selecting = !selecting;
-                    if (!selecting) selected.clear();
-                    rebuild();
-                });
+        int sortW = 118;
+        int sortX = X + VW - 28 - sortW;
+        addRR(sortX, catY, sortW, catH, 23, tile());
+        addClickable("Sort", sortNewest ? "最新 ↓" : "最早 ↑", sortX, catY, sortW, catH, 18, accent(), 1, () -> {
+            sortNewest = !sortNewest;
+            page = 0;
+            rebuild();
+        });
 
-        // 第二行：选择模式操作 / 翻页
-        int y2 = 172, h2 = 42;
+        // 第二行：文件数量 + 翻页
+        int y2 = Y + 84, h2 = 40;
         String[] list = currentList();
         int pages = Math.max(1, (list.length + perPage() - 1) / perPage());
-        int nextW = 104;
-        int nextX = x1 - nextW;
-        int prevX = nextX - 94 - 104;
-        addRR(prevX, y2, 104, h2, 21, page > 0 ? card() : tile());
-        addClickable("Prev", "上一页", prevX, y2, 104, h2, 21, page > 0 ? fg() : muted2(), 1, () -> {
-            if (page > 0) { page--; selected.clear(); rebuild(); }
+        int nextW = 96;
+        int nextX = X + VW - 28 - nextW;
+        int prevX = nextX - 84 - nextW;
+        addRR(prevX, y2, nextW, h2, 20, tile());
+        addClickable("Prev", "上一页", prevX, y2, nextW, h2, 17, page > 0 ? fg() : muted2(), 1, () -> {
+            if (page > 0) { page--; rebuild(); }
         });
-        label("PageLabel", (page + 1) + " / " + pages, prevX + 104, y2, 94, h2, 21, muted(), 1);
-        addRR(nextX, y2, nextW, h2, 21, page < pages - 1 ? card() : tile());
-        addClickable("Next", "下一页", nextX, y2, nextW, h2, 21, page < pages - 1 ? fg() : muted2(), 1, () -> {
-            if (page < pages - 1) { page++; selected.clear(); rebuild(); }
+        label("PageLabel", (page + 1) + " / " + pages, prevX + nextW, y2, 84, h2, 17, muted(), 1);
+        addRR(nextX, y2, nextW, h2, 20, tile());
+        addClickable("Next", "下一页", nextX, y2, nextW, h2, 17, page < pages - 1 ? fg() : muted2(), 1, () -> {
+            if (page < pages - 1) { page++; rebuild(); }
         });
 
         int start = page * perPage();
         final int base = start;
         int end = Math.min(list.length, start + perPage());
         int count = Math.max(0, end - start);
-        if (selecting) {
-            boolean allSel = count > 0 && selected.size() >= count;
-            addRR(x0, y2, 100, h2, 21, card());
-            addClickable("SelAll", allSel ? "取消" : "全选", x0, y2, 100, h2, 21, fg(), 1, () -> {
-                if (count > 0 && selected.size() >= count) selected.clear();
-                else for (int i = start; i < end; i++) selected.add(list[i]);
-                rebuild();
-            });
-            label("SelCount", "已选 " + selected.size() + " / " + count, x0 + 116, y2, 180, h2, 21, muted(), 0);
-            addRR(x0 + 290, y2, 126, h2, 21, red());
-            addClickable("DelSel", "删除所选", x0 + 290, y2, 126, h2, 21, color(255, 255, 255), 1, () -> {
-                if (!connected || selected.isEmpty()) return;
-                final Set<String> targets = new HashSet<>(selected);
-                flashAction("正在删除 " + targets.size() + " 个文件…");
-                rebuild();
-                NET.execute(() -> {
-                    final Set<String> done = new HashSet<String>();
-                    String err = "";
-                    for (String n : targets) {
-                        try {
-                            if (dvr.deleteEvent(fileIdx.get(n), n)) done.add(n);
-                            else err = "记录仪拒绝删除";
-                        } catch (Throwable e) {
-                            err = e.getMessage() == null ? e.toString() : e.getMessage();
-                        }
-                    }
-                    final String errOut = err;
-                    DvrAgent.later(() -> {
-                        if (done.size() > 0) {
-                            normalFiles = removeNames(normalFiles, done);
-                            eventFiles = removeNames(eventFiles, done);
-                            photoFiles = removeNames(photoFiles, done);
-                            selected.removeAll(done);
-                            if (selected.isEmpty()) selecting = false;
-                        }
-                        flashAction(done.isEmpty()
-                                ? ("删除失败：" + errOut)
-                                : ("已删除 " + done.size() + " 个文件" + (done.size() < targets.size() ? "，部分失败：" + errOut : "")));
-                        rebuild();
-                    });
-                });
-            });
-        } else {
-            label("CountLabel", "共 " + list.length + " 个文件", x0, y2, 220, h2, 21, muted2(), 0);
-        }
+        label("CountLabel", "共 " + list.length + " 个文件", px, y2, 320, h2, 17, muted2(), 0);
 
-        int listTop = 230;
+        int listTop = Y + 136;
         int cols = 4, rows = 2, gap = 14;
-        int cardW = (bw - gap * (cols - 1)) / cols;
-        int cardH = (H - 24 - listTop - gap) / rows;
+        int cardW = (pw - gap * (cols - 1)) / cols;
+        int cardH = (Y + VH - 24 - listTop - gap) / rows;
         for (int i = 0; i < count; i++) {
             String name = list[start + i];
             int c = i % cols, r = i / cols;
-            int x = x0 + c * (cardW + gap);
+            int x = px + c * (cardW + gap);
             int y = listTop + r * (cardH + gap);
-            boolean sel = selected.contains(name);
-            final String fname = name;
             final int cardIndex = i;
-            addRR(x, y, cardW, cardH, 24, sel ? accent() : (i % 2 == 0 ? card() : tile()));
+            addRR(x, y, cardW, cardH, 22, tile());
+            int thumbH = cardH - 62;
+            // 深色缩略图区（没有解码实时帧，先用暗色块占位）
+            addRR(x + 8, y + 8, cardW - 16, thumbH, 16, screenBg());
             String up = name.toUpperCase(Locale.US);
             String tag = up.endsWith(".JPG") ? "照片" : (category == 1 ? "紧急录像" : "▶ 录像");
-            label("CardTag" + i, tag, x + 18, y + 16, cardW - 120, 28, 19, sel ? accentFg() : muted2(), 0);
-            label("CardTime" + i, prettyTime(name), x + 18, y + cardH - 68, cardW - 36, 36, 26, sel ? accentFg() : fg(), 0, 1, FONT_BOLD);
+            label("CardTag" + i, tag, x + 20, y + 16, cardW - 120, 26, 16, color(170, 174, 182), 0);
+            label("CardTime" + i, prettyTime(name), x + 16, y + thumbH + 6, cardW - 32, 30, 22, fg(), 0, 1, FONT_BOLD);
             String detail = up.endsWith(".JPG") ? "记录仪照片"
                     : (resolution + " · " + durationLabel(guessDuration(name)));
-            label("CardSub" + i, detail, x + 18, y + cardH - 32, cardW - 36, 22, 17, sel ? accentFg() : muted2(), 0);
-            if (sel) label("CardChk" + i, "✓ 已选", x + cardW - 104, y + 16, 86, 28, 19, accentFg(), 2);
-            addClickable("Card" + i, "", x, y, cardW, cardH, 16, fg(), 1, () -> {
-                if (selecting) {
-                    if (selected.contains(fname)) selected.remove(fname); else selected.add(fname);
-                    rebuild();
-                } else {
-                    openPlayer(base + cardIndex);
-                }
-            });
+            label("CardSub" + i, detail, x + 16, y + thumbH + 36, cardW - 32, 20, 14, muted2(), 0);
+            addClickable("Card" + i, "", x, y, cardW, cardH, 16, fg(), 1, () -> openPlayer(base + cardIndex));
         }
         if (count == 0) {
-            label("Empty", connected ? "暂无文件" : "未连接记录仪", x0, listTop + 60, bw, 46, 30, muted(), 1);
+            label("Empty", connected ? "暂无文件" : "未连接记录仪", px, listTop + 80, pw, 46, 28, muted(), 1);
         }
     }
 
@@ -1572,69 +1674,67 @@ final class DvrPage {
         if (list.length == 0) { playerIndex = -1; return; }
         int idx = Math.min(playerIndex, list.length - 1);
         String name = list[idx];
-        int x0 = 44, x1 = W - 44;
+        int X = 152, Y = 24, VW = W - 180, VH = H - 48;
+        Color sub = color(170, 180, 196);
 
-        // 默认窗口播放；点右上角“全屏”后利用左侧主栏外的整块区域，控件叠在视频上。
         int vx, vy, vw, vh;
         if (playFullscreen) {
             vx = 0; vy = 0; vw = W; vh = H;
             addRR(vx, vy, vw, vh, 0, screenBg());
         } else {
-            vx = x0; vy = 94; vw = x1 - x0; vh = H - 94 - 184;
-            addRR(vx, vy, vw, vh, 28, screenBg());
+            vx = X; vy = Y; vw = VW; vh = VH;
+            // 视频页保持直角满铺，避免底层圆角在画面上下露出小圆弧边
+            addRR(vx, vy, vw, vh, 0, screenBg());
         }
-        addMediaLayer(vx, vy, vw, vh, playFullscreen);
+        addMediaLayer(vx, vy, vw, vh, playFullscreen || !playerIsPhoto);
         addShapeLayer(shapes.size()); // 视频之上再铺一层按钮/胶囊底色，避免全屏时被视频盖住
         int cx = vx + vw / 2, cy = vy + vh / 2;
 
-        addRR(x0, 24, 126, 48, 24, card());
-        addClickable("BackHit", "← 返回", x0, 24, 126, 48, 23, fg(), 1, () -> {
-            stopPlayback();
-            playerIndex = -1;
-            rebuild();
-        });
-        label("FileName", name, x0 + 146, 24, 760, 48, 28, fg(), 0, 1, FONT_BOLD);
-        String ts = timestamp14(name);
-        String date = ts.length() >= 8 ? ts.substring(0, 8).replaceFirst("(\\d{4})(\\d{2})(\\d{2})", "$1-$2-$3") : "";
-        label("FileDate", date, x1 - 260, 24, 260, 48, 22, muted2(), 2);
-        // 全屏按钮放在播放画面右上角，位置和实时画面预览一致；全屏时自然位于整屏右上角
-        int fsW = 140, fsH = 48;
-        int fsX = vx + vw - 24 - fsW, fsY = vy + 20;
-        addRR(fsX, fsY, fsW, fsH, 24, accent());
-        addClickable("Fullscreen", playFullscreen ? "退出全屏" : "全屏", fsX, fsY, fsW, fsH, 24, accentFg(), 1, () -> {
-            playFullscreen = !playFullscreen;
-            rebuild();
-        }, FONT_BOLD);
+        // 文件名/日期只在窗口模式右上角轻量显示，画面顶部不压水印
+        if (!playFullscreen) {
+            label("FileName", name, X + 32, Y + 22, 520, 34, 18, light(), 0, 1, FONT_BOLD);
+            String ts = timestamp14(name);
+            String date = ts.length() >= 8 ? ts.substring(0, 8).replaceFirst("(\\d{4})(\\d{2})(\\d{2})", "$1-$2-$3") : "";
+            label("FileDate", date, X + VW - 32 - 180, Y + 22, 180, 34, 16, sub, 2);
+        }
 
         if (playerIsPhoto) {
-            if (photoLoading) label("PhotoHint", "正在读取照片…", vx, cy - 20, vw, 44, 26, muted(), 1);
-            else if (!playError.isEmpty()) label("PhotoHint", playError, vx, cy - 20, vw, 44, 26, color(255, 120, 110), 1);
+            if (photoLoading) label("PhotoHint", "正在读取照片…", vx, cy - 20, vw, 44, 24, sub, 1);
+            else if (!playError.isEmpty()) label("PhotoHint", playError, vx, cy - 20, vw, 44, 24, red(), 1);
         } else {
             if (!playError.isEmpty()) {
-                label("PlayHint", playError, vx, cy - 20, vw, 44, 26, color(255, 120, 110), 1);
+                label("PlayHint", playError, vx, cy - 20, vw, 44, 24, red(), 1);
             } else if (!playing) {
-                label("PlayIcon", playEnded ? "↻" : "▶", cx - 42, cy - 64, 84, 84, 34, fg(), 1);
+                label("PlayIcon", playEnded ? "↻" : "▶", cx - 42, cy - 64, 84, 84, 34, light(), 1);
                 String hint = playEnded ? "播放完成 · 点此重播" : "已暂停 · 点此继续";
-                label("PlayHint", hint, vx, cy + 50, vw, 34, 24, muted(), 1);
-                addClickable("PlayCenter", "", cx - 70, cy - 82, 140, 140, 20, fg(), 1, this::togglePlay);
+                label("PlayHint", hint, vx, cy + 50, vw, 34, 22, sub, 1);
+                addClickable("PlayCenter", "", cx - 70, cy - 82, 140, 140, 20, light(), 1, this::togglePlay);
             } else if (playFrame == null) {
-                playLoadingLabel = label("PlayHint", "正在加载录像…", vx, cy - 20, vw, 44, 26, muted(), 1);
+                playLoadingLabel = label("PlayHint", "正在加载录像…", vx, cy - 20, vw, 44, 24, sub, 1);
             }
 
-            int px = x0 + 40, pw = vw - 80, py = H - 118;
+            int px = vx + 30, pw = vw - 60, py = vy + vh - 150;
             addProgressLayer(px, py, pw, 8);
             int shownSec = Math.min(playTotalSec, playFrames / dvr.fileFps());
             lastClockText = fmtClock(shownSec) + " / " + fmtClock(playTotalSec);
-            playClockLabel = label("Clock", lastClockText, px, py + 18, 360, 32, 22, muted(), 0);
+            playClockLabel = label("Clock", lastClockText, px, py + 14, 320, 30, 18, light(), 0);
+            String q = (resolution == null || "—".equals(resolution) ? "1440P" : resolution) + " · " + dvr.fileFps() + "fps";
+            label("Quality", q, px + pw - 200, py + 14, 200, 30, 16, sub, 2);
         }
 
-        int by = H - 86, bh = 52;
-        int mid = W / 2;
-        addRR(mid - 266, by, 136, bh, 26, card());
-        addClickable("PrevClip", playerIsPhoto ? "上一张" : "上一段", mid - 266, by, 136, bh, 23, fg(), 1, () -> openPlayer(idx - 1));
+        int cb = vy + vh - 84, bh = 54;
+        Color navBg = overlayBg();
+        // 底部控制条整体靠右排，左侧留给记录仪自带的日期水印，避免返回键遮挡
+        int prevW = 120, playW = 140, nextW = 120, backW = 120, fsW = 140, cGap = 8;
+        int totalW = prevW + playW + nextW + backW + fsW + cGap * 4;
+        int ctrlX = vx + vw - 28 - totalW;
+
+        addRR(ctrlX, cb, prevW, bh, 27, navBg);
+        addClickable("PrevClip", playerIsPhoto ? "上一张" : "上一段", ctrlX, cb, prevW, bh, 18, accent(), 1, () -> openPlayer(idx - 1));
+        int playX = ctrlX + prevW + cGap;
         if (playerIsPhoto) {
-            addRR(mid - 74, by, 148, bh, 26, accent());
-            addClickable("ReloadPhoto", "刷新", mid - 74, by, 148, bh, 24, accentFg(), 1, () -> {
+            addRR(playX, cb, playW, bh, 27, accent());
+            addClickable("ReloadPhoto", "刷新", playX, cb, playW, bh, 19, accentFg(), 1, () -> {
                 if (playerIndex < 0) return;
                 String[] l = currentList();
                 if (playerIndex < l.length && isPhotoName(l[playerIndex])) {
@@ -1647,29 +1747,43 @@ final class DvrPage {
             }, FONT_BOLD);
         } else {
             String playLabel = playEnded ? "重播" : (playing ? "暂停" : "播放");
-            addRR(mid - 74, by, 148, bh, 26, accent());
-            addClickable("Play", playLabel, mid - 74, by, 148, bh, 24, accentFg(), 1, this::togglePlay, FONT_BOLD);
+            addRR(playX, cb, playW, bh, 27, accent());
+            addClickable("Play", playLabel, playX, cb, playW, bh, 19, accentFg(), 1, this::togglePlay, FONT_BOLD);
         }
-        addRR(mid + 130, by, 136, bh, 26, card());
-        addClickable("NextClip", playerIsPhoto ? "下一张" : "下一段", mid + 130, by, 136, bh, 23, fg(), 1, () -> openPlayer(idx + 1));
+        int nextX = playX + playW + cGap;
+        addRR(nextX, cb, nextW, bh, 27, navBg);
+        addClickable("NextClip", playerIsPhoto ? "下一张" : "下一段", nextX, cb, nextW, bh, 18, accent(), 1, () -> openPlayer(idx + 1));
+        int backX = nextX + nextW + cGap;
+        addRR(backX, cb, backW, bh, 27, navBg);
+        addClickable("BackHit", "← 返回", backX, cb, backW, bh, 18, accent(), 1, () -> {
+            stopPlayback();
+            playerIndex = -1;
+            rebuild();
+        });
+        int fsX = backX + backW + cGap;
+        addRR(fsX, cb, fsW, bh, 27, accent());
+        addClickable("Fullscreen", playFullscreen ? "退出全屏" : "全屏", fsX, cb, fsW, bh, 19, accentFg(), 1, () -> {
+            playFullscreen = !playFullscreen;
+            rebuild();
+        }, FONT_BOLD);
     }
 
     // ---------- 设置 ----------
 private void buildSettings() {
-        int x0 = 44, x1 = W - 44, bw = x1 - x0;
-        int y0 = 112, y1 = H - 24;
-        int infoH = 116, gap = 18;
-        int infoY = y1 - infoH;
-        int cardH = infoY - gap - y0;
-        int cardW = (bw - gap) / 2;
-        int rx = x0 + cardW + gap;
+        int X = 152, Y = 14, VW = W - 168, VH = H - 28;
+        addRR(X, Y, VW, VH, 40, card());
+        int pad = 24, gap = 16, statusH = 100;
+        int colW = (VW - pad * 2 - gap) / 2;
+        int colTop = Y + pad;
+        int colH = VH - pad * 2 - statusH - gap;
+        int lx = X + pad, rx = lx + colW + gap;
 
-        addRR(x0, y0, cardW, cardH, 28, card());
-        addRR(rx, y0, cardW, cardH, 28, card());
-        label("SetLeftHead", "录像设置", x0 + 30, y0 + 18, cardW - 60, 30, 20, muted2(), 0);
-        label("SetRightHead", "辅助设置", rx + 30, y0 + 18, cardW - 60, 30, 20, muted2(), 0);
-        addRR(x0 + 30, y0 + 56, cardW - 60, 2, 0, divider());
-        addRR(rx + 30, y0 + 56, cardW - 60, 2, 0, divider());
+        addRR(lx, colTop, colW, colH, 26, tile());
+        addRR(rx, colTop, colW, colH, 26, tile());
+        label("SetLeftHead", "录像设置", lx + 26, colTop + 16, colW - 52, 28, 18, muted2(), 0, 1, FONT_BOLD);
+        label("SetRightHead", "辅助设置", rx + 26, colTop + 16, colW - 52, 28, 18, muted2(), 0, 1, FONT_BOLD);
+        addRR(lx + 26, colTop + 52, colW - 52, 2, 0, divider());
+        addRR(rx + 26, colTop + 52, colW - 52, 2, 0, divider());
 
         // 设置项来自适配器 schema；日间模式是 HMI 页面本地主题开关，不属于记录仪设置。
         final List<DvrAdapter.SettingItem> items = new ArrayList<DvrAdapter.SettingItem>(settings.items);
@@ -1679,36 +1793,38 @@ private void buildSettings() {
         int leftCount = Math.min(4, (items.size() + 1) / 2);
         int rightCount = items.size() - leftCount;
         int maxRows = Math.max(1, Math.max(leftCount, rightCount + 1));
-        int rowH = Math.min(86, (cardH - 58 - 8) / maxRows);
+        int rowH = Math.min(80, (colH - 58 - 8) / maxRows);
 
         for (int i = 0; i < leftCount; i++) {
-            drawSettingRow(items.get(i), "SetL" + i, x0, y0 + 58 + i * rowH, cardW, rowH);
+            drawSettingRow(items.get(i), "SetL" + i, lx, colTop + 58 + i * rowH, colW, rowH);
         }
         for (int i = 0; i < rightCount; i++) {
-            drawSettingRow(items.get(leftCount + i), "SetR" + i, rx, y0 + 58 + i * rowH, cardW, rowH);
+            drawSettingRow(items.get(leftCount + i), "SetR" + i, rx, colTop + 58 + i * rowH, colW, rowH);
         }
 
-        int statusY = y0 + 58 + rightCount * rowH;
-        label("SetInfoL", "设备状态", rx + 30, statusY, cardW - 240, rowH, 25, fg(), 0);
-        addCircle(rx + cardW - 30 - 88, statusY + rowH / 2, 5, connected ? green() : muted2());
-        label("SetInfoV", connected ? "正常" : "未连接", rx + cardW - 30 - 76, statusY, 76, rowH, 23, muted(), 0);
+        int statusY = colTop + 58 + rightCount * rowH;
+        label("SetInfoL", "设备状态", rx + 26, statusY, colW - 200, rowH, 21, fg(), 0);
+        addCircle(rx + colW - 26 - 88, statusY + rowH / 2, 5, connected ? green() : muted2());
+        label("SetInfoV", connected ? "正常" : "未连接", rx + colW - 26 - 76, statusY, 76, rowH, 19, muted(), 0);
 
-        // 底部存储卡信息
-        addRR(x0, infoY, bw, infoH, 28, card());
-        label("InfoHead", "存储卡", x0 + 30, infoY + 16, 200, 26, 19, muted2(), 0);
+        // 底部存储卡信息条
+        int sy = Y + VH - pad - statusH;
+        addRR(X + pad, sy, VW - pad * 2, statusH, 26, tile());
+        label("InfoHead", "存储卡", X + pad + 26, sy + 12, 200, 24, 16, muted2(), 0, 1, FONT_BOLD);
         boolean hasStore = connected && sdCapacityKb > 0;
         label("Info1", hasStore ? "已用 " + storageSummary() : (connected ? "未检测到存储卡" : "未连接记录仪"),
-                x0 + 30, infoY + 44, 620, 34, 26, hasStore ? fg() : muted2(), 0, 1, FONT_BOLD);
+                X + pad + 26, sy + 34, 560, 32, 22, hasStore ? fg() : muted2(), 0, 1, FONT_BOLD);
         label("Info3", "软件版本 0.5.8 · 记录仪固件 " + (deviceVersion.isEmpty() ? "—" : deviceVersion),
-                x0 + 30, infoY + 80, 620, 24, 18, muted2(), 0);
-        label("Info4", "录像分辨率 " + resolution, x0 + bw - 420, infoY + 78, 390, 26, 18, muted2(), 2);
+                X + pad + 26, sy + 68, 620, 22, 15, muted2(), 0);
+        String dev = deviceModel == null || deviceModel.isEmpty() ? "" : " · 设备 " + deviceModel;
+        label("Info4", "录像分辨率 " + resolution + dev, X + pad + VW - pad * 2 - 460, sy + 68, 434, 22, 15, muted2(), 2);
     }
 
     private void drawSettingRow(final DvrAdapter.SettingItem item, String id, int cx, int ry, int cardW, int rowH) {
         if (item.isToggle()) {
             final boolean on = "on".equalsIgnoreCase(item.value);
-            label(id + "L", item.label, cx + 30, ry, cardW - 170, rowH, 25, fg(), 0);
-            drawToggle(cx + cardW - 30 - 76, ry + rowH / 2 - 20, on, () -> {
+            label(id + "L", item.label, cx + 26, ry, cardW - 160, rowH, 21, fg(), 0);
+            drawToggle(cx + cardW - 26 - 70, ry + rowH / 2 - 18, on, () -> {
                 if ("__day".equals(item.key)) {
                     day = !day;
                 } else {
@@ -1717,11 +1833,11 @@ private void buildSettings() {
                     if (connected) NET.execute(() -> dvr.saveSetting(item.key, v));
                 }
                 rebuild();
-            }, id + "T", cx + 30, ry, cardW - 60, rowH);
+            }, id + "T", cx + 26, ry, cardW - 52, rowH);
         } else if (item.isChoice()) {
-            label(id + "L", item.label, cx + 30, ry, cardW - 240, rowH, 25, fg(), 0);
-            drawChoice(id + "V", item.displayValue() + "  ›", cx + cardW - 30 - 190,
-                    ry + rowH / 2 - 22, 190, 44, () -> {
+            label(id + "L", item.label, cx + 26, ry, cardW - 230, rowH, 21, fg(), 0);
+            drawChoice(id + "V", item.displayValue() + "  ›", cx + cardW - 26 - 176,
+                    ry + rowH / 2 - 20, 176, 40, () -> {
                         overlayChoiceKey = item.key;
                         rebuild();
                     });
@@ -1729,14 +1845,14 @@ private void buildSettings() {
     }
 
     private void drawToggle(int x, int y, boolean on, Runnable action, String id, int hx, int hy, int hw, int hh) {
-        addRR(x, y, 76, 40, 20, on ? accent() : track());
-        addCircle(on ? x + 56 : x + 20, y + 20, 15, on ? accentFg() : muted());
+        addRR(x, y, 70, 36, 18, on ? accent() : track());
+        addCircle(on ? x + 52 : x + 18, y + 18, 13, on ? accentFg() : muted());
         addClickable(id, "", hx, hy, hw, hh, 20, fg(), 1, action);
     }
 
     private void drawChoice(String id, String caption, int x, int y, int w, int h, Runnable action) {
-        addRR(x, y, w, h, h / 2, tile());
-        addClickable(id, caption, x, y, w, h, 22, fg(), 1, action);
+        addRR(x, y, w, h, h / 2, card());
+        addClickable(id, caption, x, y, w, h, 18, fg(), 1, action);
     }
 
     private static String cycle(String cur, String[] opts) {
@@ -1744,23 +1860,27 @@ private void buildSettings() {
         return opts[0];
     }
 
+    // 连接确认弹窗：与新版卡片风格一致（大圆角 + 胶囊按钮）
     private void buildConnectPopup() {
-        int bw = 640, bh = 330;
+        int bw = 620, bh = 336;
         int bx = (W - bw) / 2, by = (H - bh) / 2;
-        addRR(bx, by, bw, bh, 28, card());
-        label("ConnTitle", "连接记录仪", bx + 32, by + 24, bw - 64, 42, 32, fg(), 0, 1, FONT_BOLD);
-        label("ConnLine1", "将使用车机无线客户端连接记录仪热点：", bx + 32, by + 78, bw - 64, 30, 22, muted(), 0);
-        label("ConnSsid", ssidText(), bx + 32, by + 112, bw - 64, 34, 26, accent(), 0, 1, FONT_BOLD);
-        label("ConnLine2", "不会关闭车机热点，也不会自动切换网络。", bx + 32, by + 164, bw - 64, 28, 21, muted2(), 0);
-        label("ConnLine3", "连接期间车机 2.4G 热点可能短暂波动。", bx + 32, by + 198, bw - 64, 28, 21, muted2(), 0);
-        int btnY = by + bh - 68, btnW = 150, btnH = 48;
+        addRR(bx, by, bw, bh, 34, card());
+        addRR(bx + 30, by + 30, 44, 44, 22, accent());
+        addCircle(bx + 52, by + 52, 6, accentFg());
+        label("ConnTitle", "连接记录仪", bx + 88, by + 28, bw - 120, 48, 28, fg(), 0, 1, FONT_HEAD);
+        label("ConnLine1", "将使用车机无线客户端连接记录仪热点：", bx + 32, by + 96, bw - 64, 28, 19, muted(), 0);
+        addRR(bx + 32, by + 130, bw - 64, 54, 20, tile());
+        label("ConnSsid", ssidText(), bx + 52, by + 130, bw - 104, 54, 22, accent(), 0, 1, FONT_BOLD);
+        label("ConnLine2", "不会关闭车机热点，也不会自动切换网络。", bx + 32, by + 198, bw - 64, 26, 17, muted2(), 0);
+        label("ConnLine3", "连接期间车机 2.4G 热点可能短暂波动。", bx + 32, by + 228, bw - 64, 26, 17, muted2(), 0);
+        int btnY = by + bh - 70, btnW = 152, btnH = 48;
         addRR(bx + bw - 32 - btnW, btnY, btnW, btnH, 24, tile());
-        addClickable("ConnCancel", "取消", bx + bw - 32 - btnW, btnY, btnW, btnH, 23, fg(), 1, () -> {
+        addClickable("ConnCancel", "取消", bx + bw - 32 - btnW, btnY, btnW, btnH, 19, fg(), 1, () -> {
             overlayConnect = false;
             rebuild();
         });
-        addRR(bx + bw - 32 - btnW * 2 - 14, btnY, btnW, btnH, 24, accent());
-        addClickable("ConnOk", "连接", bx + bw - 32 - btnW * 2 - 14, btnY, btnW, btnH, 23, accentFg(), 1,
+        addRR(bx + bw - 32 - btnW * 2 - 12, btnY, btnW, btnH, 24, accent());
+        addClickable("ConnOk", "连接", bx + bw - 32 - btnW * 2 - 12, btnY, btnW, btnH, 19, accentFg(), 1,
                 this::confirmConnect, FONT_BOLD);
     }
 
@@ -1772,17 +1892,17 @@ private void buildChoicePopup() {
             return;
         }
         int n = item.options.size();
-        int bw = 480, bh = 98 + n * 66 + 60;
+        int bw = 480, bh = 104 + n * 66 + 66;
         int bx = (W - bw) / 2, by = (H - bh) / 2;
-        addRR(bx, by, bw, bh, 28, card());
-        label("PopupTitle", item.label, bx + 30, by + 22, bw - 60, 40, 30, fg(), 0, 1, FONT_BOLD);
-        label("PopupSub", item.hint.isEmpty() ? "请选择" : item.hint, bx + 30, by + 60, bw - 60, 26, 18, muted2(), 0);
+        addRR(bx, by, bw, bh, 34, card());
+        label("PopupTitle", item.label, bx + 30, by + 22, bw - 60, 40, 26, fg(), 0, 1, FONT_HEAD);
+        label("PopupSub", item.hint.isEmpty() ? "请选择" : item.hint, bx + 30, by + 62, bw - 60, 24, 16, muted2(), 0);
         for (int i = 0; i < n; i++) {
             final DvrAdapter.Option opt = item.options.get(i);
-            int oy = by + 98 + i * 66;
+            int oy = by + 104 + i * 66;
             boolean sel = opt.value.equals(item.value);
-            addRR(bx + 30, oy, bw - 60, 54, 27, sel ? accent() : tile());
-            addClickable("Opt" + i, opt.label + (sel ? "  · 当前" : ""), bx + 30, oy, bw - 60, 54, 23,
+            addRR(bx + 30, oy, bw - 60, 52, 26, sel ? accent() : tile());
+            addClickable("Opt" + i, opt.label + (sel ? "  · 当前" : ""), bx + 30, oy, bw - 60, 52, 19,
                     sel ? accentFg() : fg(), 1, () -> {
                         item.value = opt.value;
                         overlayChoiceKey = null;
@@ -1858,9 +1978,15 @@ private void buildChoicePopup() {
                 try {
                     Color4b col = new Color4b(s.cr, s.cg, s.cb, 255);
                     int x = ox + s.x, y = oy + s.y, sw = s.w, sh = s.h;
+                    if (s.kind == 2) {
+                        if (sw <= 0 || sh <= 0) continue;
+                        if (roundCache == null) roundCache = new RoundRectCache();
+                        roundCache.drawPower(dm, x, y, sw, sh, s.r, s.cr, s.cg, s.cb);
+                        continue;
+                    }
                     if (s.kind == 0) {
-                        // 卡片/按钮用抗锯齿圆角纹理（单次 draw call），半径封顶 18px，贴近原车 HMI 的细腻小圆角
-                        int rad = Math.min(s.r, 18);
+                        // 新版大圆角卡片（面板 34/视频区 48/胶囊按钮）直接交给圆角纹理渲染
+                        int rad = Math.min(s.r, 64);
                         if (rad <= 0 || sw < 4 || sh < 4) { fill(x, y, sw, sh, col); continue; }
                         if (roundCache == null) roundCache = new RoundRectCache();
                         roundCache.draw(dm, x, y, sw, sh, rad, s.cr, s.cg, s.cb);
@@ -1919,16 +2045,12 @@ private void buildChoicePopup() {
                 int need = fw * fh * 4;
                 if (fw <= 0 || fh <= 0 || liveFrame.length < need) return;
                 if (livePaintSeq != liveFrameSeq || livePaintBuf == null || livePaintBuf.length != need) {
-                    // 双缓冲轮换：上一帧交给 HMI/GPU 的字节数组不再被下一帧立刻覆盖
-                    byte[] dst;
-                    if (livePaintSpare != null && livePaintSpare.length == need) {
-                        dst = livePaintSpare;
-                        livePaintSpare = livePaintBuf;
-                    } else {
-                        dst = new byte[need];
-                        livePaintSpare = livePaintBuf;
-                    }
+                    // 4 帧环形缓冲：生产者立即复制、UI 再复制到独立槽位，给 GPU 留足消费时间，避免碎面
+                    int slot = (livePaintPoolIdx++) & 3;
+                    byte[] dst = livePaintPool[slot];
+                    if (dst == null || dst.length != need) dst = new byte[need];
                     System.arraycopy(liveFrame, 0, dst, 0, need);
+                    livePaintPool[slot] = dst;
                     livePaintBuf = dst;
                     livePaintSeq = liveFrameSeq;
                 }
@@ -1949,11 +2071,13 @@ private void buildChoicePopup() {
                     // 全屏预览：铺满整块区域，按目标比例居中裁掉少量边缘，避免黑边
                     double da = w / (double) h, sa = fw / (double) fh;
                     if (sa > da) {
+                        // 左右裁切时居中
                         sw = Math.max(1, (int) Math.round(fh * da));
                         sx = (fw - sw) / 2;
                     } else {
+                        // 上下裁切时优先裁上面，底部对齐保留记录仪时间水印
                         sh = Math.max(1, (int) Math.round(fw / da));
-                        sy = (fh - sh) / 2;
+                        sy = fh - sh;
                     }
                     dx = x; dy = y; dw = w; dh = h;
                 } else {
@@ -2047,7 +2171,7 @@ private void buildChoicePopup() {
                             sx = (fw - sw) / 2;
                         } else {
                             sh = Math.max(1, (int) Math.round(fw / da));
-                            sy = (fh - sh) / 2;
+                            sy = playerIsPhoto ? (fh - sh) / 2 : (fh - sh);
                         }
                         dx = x; dy = y; dw = w; dh = h;
                     } else {
@@ -2114,7 +2238,7 @@ private void buildChoicePopup() {
                 try { g3d.setBlendingEnabled(true); } catch (Throwable ignored) {}
                 if (roundCache == null) roundCache = new RoundRectCache();
                 DrawableManager dm = g3d.getDrawableManager();
-                int tr = day ? 210 : 52, tg = day ? 214 : 52, tb = day ? 220 : 55;
+                int tr = day ? 190 : 70, tg = day ? 198 : 80, tb = day ? 212 : 100;
                 roundCache.draw(dm, px, py, pw, ph, ph / 2, tr, tg, tb);
                 int fill = Math.max(ph, pw * playPercent / 100);
                 roundCache.draw(dm, px, py, fill, ph, ph / 2, (accentRgb >> 16) & 255, (accentRgb >> 8) & 255, accentRgb & 255);

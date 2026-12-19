@@ -391,11 +391,26 @@ public final class DvrAgent {
         return "CLEAN menu=absent page=closed";
     }
 
+    private static void hideOtherPanelViews() {
+        try {
+            Container st = stage();
+            boolean changed = false;
+            for (WidgetModel w : st.getChildren()) {
+                String n = w == null ? null : w.get_name();
+                if (n != null && n.startsWith("PluginManager.")) { w.set_visible(false); changed = true; }
+            }
+            if (changed) st.repaint();
+        } catch (Throwable error) {
+            log("HIDE_OTHER_ERR " + error);
+        }
+    }
+
     private static void openPage() {
         startHomeKeyListener();
+        hideOtherPanelViews();
         // 页面已插入在系统浮层（通知/控制中心、泊车 OPS、弹窗）下面，不再隐藏整页让位，避免恢复时界面残影错乱。
         if (page != null) {
-            if (page.isAttached()) return;
+            if (page.isAttached()) { page.resumeVisible(); return; }
             page = null;
         }
         try {
