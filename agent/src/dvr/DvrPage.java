@@ -334,12 +334,15 @@ final class DvrPage {
         DvrAgent.log("PAGE_INIT view w=" + W + " h=" + H + " stage=" + stage.get_width() + "x" + stage.get_height() + " offset=" + offset);
         rebuild();
         maintenance = TIMER.scheduleWithFixedDelay(() -> {
-            try {
-                if (closed || !attached) return;
-                // 页面被新版 agent 热更新摘掉后，旧页面的定时器自行关闭退出
-                if (!isAttached()) { try { close(); } catch (Throwable ignored) {} return; }
-                if (refreshAccent()) DvrAgent.later(this::rebuild);
-            } catch (Throwable ignored) {}
+            if (closed || !attached) return;
+            DvrAgent.later(() -> {
+                try {
+                    if (closed || !attached) return;
+                    // 页面被新版 agent 热更新摘掉后，旧页面的定时器自行关闭退出
+                    if (!isAttached()) { close(); return; }
+                    if (refreshAccent()) rebuild();
+                } catch (Throwable ignored) {}
+            });
         }, 5, 5, TimeUnit.SECONDS);
     }
 
