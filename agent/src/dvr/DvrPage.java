@@ -888,21 +888,21 @@ final class DvrPage {
         // 左侧栏内容：大号连接/断开按钮 + 三块较小的卡片
         int sideH = areaBottom - y0;
         int tileGap = 12;
-        int btnH = sideH - (124 * 3 + tileGap * 3);
-        if (btnH < 120) btnH = 120;
-        int tileH = (sideH - btnH - tileGap * 3) / 3;
+        int btnH = 128, tileH = 124;
+        int colTop = y0 + Math.max(0, (sideH - (btnH + tileH * 3 + tileGap * 3)) / 2);
+        int colBottom = colTop + btnH + tileH * 3 + tileGap * 3;
         if (connected) {
-            addRR(sx, y0, sideW, btnH, 28, tile());
-            addClickable("StopPrev", "断开记录仪", sx, y0, sideW, btnH, 30, fg(), 1, this::stopPreview, FONT_BOLD);
+            addRR(sx, colTop, sideW, btnH, 28, tile());
+            addClickable("StopPrev", "断开记录仪", sx, colTop, sideW, btnH, 26, fg(), 1, this::stopPreview, FONT_BOLD);
         } else if (connecting) {
-            addRR(sx, y0, sideW, btnH, 28, card());
-            addClickable("StopPrev", "取消连接", sx, y0, sideW, btnH, 30, fg(), 1, this::stopPreview, FONT_BOLD);
+            addRR(sx, colTop, sideW, btnH, 28, card());
+            addClickable("StopPrev", "取消连接", sx, colTop, sideW, btnH, 26, fg(), 1, this::stopPreview, FONT_BOLD);
         } else {
-            addRR(sx, y0, sideW, btnH, 28, accent());
-            addClickable("Connect", "连接记录仪", sx, y0, sideW, btnH, 30, accentFg(), 1, this::startConnect, FONT_BOLD);
+            addRR(sx, colTop, sideW, btnH, 28, accent());
+            addClickable("Connect", "连接记录仪", sx, colTop, sideW, btnH, 26, accentFg(), 1, this::startConnect, FONT_BOLD);
         }
 
-        int ty1 = y0 + btnH + tileGap;
+        int ty1 = colTop + btnH + tileGap;
         int ty2 = ty1 + tileH + tileGap;
         int ty3 = ty2 + tileH + tileGap;
         addRR(sx, ty1, sideW, tileH, 22, card());
