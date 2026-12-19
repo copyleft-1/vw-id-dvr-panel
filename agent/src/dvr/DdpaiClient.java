@@ -122,11 +122,13 @@ final class DdpaiClient implements DvrAdapter {
         static final int FPS = 30;
 
         private volatile boolean running;
+        private int generation;
         private Process process;
         private Thread reader;
 
         public synchronized boolean start(final DvrAdapter.LiveStream.Sink sink) {
             stop();
+            final int myGen = ++generation;
             running = true;
             try {
                 final int bytes = WIDTH * HEIGHT * 4;
@@ -147,21 +149,23 @@ final class DdpaiClient implements DvrAdapter {
                     int slot = 0;
                     int count = 0;
                     try {
-                        while (running) {
+                        while (running && generation == myGen) {
                             byte[] cur = pool[slot];
                             int off = 0;
                             while (off < bytes) {
                                 int n = in.read(cur, off, bytes - off);
                                 if (n < 0) throw new java.io.EOFException("gst stream ended");
                                 off += n;
+                                if (!running || generation != myGen) break;
                             }
+                            if (!running || generation != myGen) break;
                             count++;
                             if (count == 1) DvrAgent.log("LIVE_GST_FIRST_FRAME bytes=" + bytes);
                             try { sink.onFrame(cur, WIDTH, HEIGHT); } catch (Throwable ignored) {}
                             slot = (slot + 1) % pool.length;
                         }
                     } catch (Throwable error) {
-                        if (running) DvrAgent.log("LIVE_GST_ERR frames=" + count + " " + error);
+                        if (running && generation == myGen) DvrAgent.log("LIVE_GST_ERR frames=" + count + " " + error);
                     }
                     DvrAgent.log("LIVE_GST_END frames=" + count);
                 }, "DvrLiveReader");
@@ -177,6 +181,7 @@ final class DdpaiClient implements DvrAdapter {
 
         public synchronized void stop() {
             boolean was = running || process != null;
+            generation++;
             running = false;
             Process p = process;
             process = null;
@@ -520,6 +525,7 @@ final class DdpaiClient implements DvrAdapter {
         private Process process;
         private String pidFile;
         private Thread reader;
+        private int generation;
 
         static String urlFor(String name) {
             try {
@@ -538,6 +544,7 @@ final class DdpaiClient implements DvrAdapter {
 
         public synchronized boolean start(String name, final DvrAdapter.FilePlayer.Sink sink) {
             stop();
+            final int myGen = ++generation;
             running = true;
             paused = false;
             final int bytes = WIDTH * HEIGHT * 4;
@@ -548,11 +555,12 @@ final class DdpaiClient implements DvrAdapter {
                 int total = 0;
                 String[] modes = {"h264", "h265", "soft"};
                 int modeIndex = 0;
-                while (running) {
+                while (running && generation == myGen) {
                     String mode = modes[Math.min(modeIndex, modes.length - 1)];
                     Process p = null;
                     try {
                         p = launch(url, pf, mode);
+                        if (!running || generation != myGen) { try { p.destroy(); } catch (Throwable ignored) {} break; }
                         process = p;
                         DvrAgent.log("PLAY_GST_START_" + mode + " " + url);
                         byte[] a = new byte[bytes], b = new byte[bytes];
@@ -562,13 +570,15 @@ final class DdpaiClient implements DvrAdapter {
                         int baseCount = 0;
                         InputStream in = p.getInputStream();
                         try {
-                            while (running) {
+                            while (running && generation == myGen) {
                                 int off = 0;
                                 while (off < bytes) {
                                     int n = in.read(cur, off, bytes - off);
                                     if (n < 0) throw new java.io.EOFException("gst play ended");
                                     off += n;
+                                    if (!running || generation != myGen) break;
                                 }
+                                if (!running || generation != myGen) break;
                                 count++;
                                 long now = System.nanoTime();
                                 if (count == 1) {
@@ -596,9 +606,10 @@ final class DdpaiClient implements DvrAdapter {
                         } finally {
                             try { in.close(); } catch (Throwable ignored) {}
                         }
+                        if (generation != myGen) break;
                         total += count;
                         DvrAgent.log("PLAY_GST_END_" + mode + " frames=" + count);
-                        if (!running) break;
+                        if (!running || generation != myGen) break;
                         if (count == 0 && modeIndex + 1 < modes.length) {
                             DvrAgent.log("PLAY_GST_FALLBACK_" + mode);
                             modeIndex++;
@@ -606,8 +617,9 @@ final class DdpaiClient implements DvrAdapter {
                         }
                         break;
                     } catch (Throwable error) {
+                        if (generation != myGen) break;
                         if (running) DvrAgent.log("PLAY_GST_ERR_" + mode + " frames=" + total + " " + error);
-                        if (running && total == 0 && modeIndex + 1 < modes.length) {
+                        if (running && generation == myGen && total == 0 && modeIndex + 1 < modes.length) {
                             DvrAgent.log("PLAY_GST_FALLBACK_" + mode);
                             modeIndex++;
                             continue;
@@ -617,11 +629,11 @@ final class DdpaiClient implements DvrAdapter {
                         if (p != null) { try { p.destroy(); } catch (Throwable ignored) {} }
                     }
                 }
-                if (running) {
+                if (generation == myGen && running) {
                     running = false;
                     try { sink.onEnd(); } catch (Throwable ignored) {}
                 }
-                DvrAgent.log("PLAY_GST_END frames=" + total);
+                if (generation == myGen) DvrAgent.log("PLAY_GST_END frames=" + total);
             }, "DvrPlayReader");
             reader.setDaemon(true);
             reader.start();
@@ -671,6 +683,7 @@ final class DdpaiClient implements DvrAdapter {
 
         public synchronized void stop() {
             boolean was = running || process != null;
+            generation++;
             running = false;
             if (paused) {
                 paused = false;
@@ -702,23 +715,26 @@ final class DdpaiClient implements DvrAdapter {
     /** 通过 HTTP GET /<文件名> 读取 JPEG 并缩成 HMI 纹理可直接绘制的 RGBA。 */
     public DvrAdapter.Photo fetchPhoto(String name, int maxW, int maxH) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(FilePlayerImpl.urlFor(name)).openConnection();
-        conn.setConnectTimeout(5000);
-        conn.setReadTimeout(15000);
-        conn.setRequestMethod("GET");
-        int code = conn.getResponseCode();
-        if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
         byte[] data;
-        try (InputStream in = conn.getInputStream(); java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
-            byte[] buf = new byte[16384];
-            int n, total = 0;
-            while ((n = in.read(buf)) > 0) {
-                total += n;
-                if (total > 30 * 1024 * 1024) throw new IllegalStateException("photo too large");
-                out.write(buf, 0, n);
+        try {
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(15000);
+            conn.setRequestMethod("GET");
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
+            try (InputStream in = conn.getInputStream(); java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                byte[] buf = new byte[16384];
+                int n, total = 0;
+                while ((n = in.read(buf)) > 0) {
+                    total += n;
+                    if (total > 30 * 1024 * 1024) throw new IllegalStateException("photo too large");
+                    out.write(buf, 0, n);
+                }
+                data = out.toByteArray();
             }
-            data = out.toByteArray();
+        } finally {
+            conn.disconnect();
         }
-        conn.disconnect();
         DvrAgent.log("CAM_PHOTO_GET " + name + " bytes=" + data.length);
         return decodeJpeg(data, maxW, maxH);
     }
@@ -847,28 +863,31 @@ public boolean snapshot() {
 
     private static String postJson(String cmd, String body) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL("http://" + HOST + "/vcam/cmd.cgi?cmd=" + cmd).openConnection();
-        conn.setConnectTimeout(4000);
-        conn.setReadTimeout(6000);
-        conn.setRequestMethod("POST");
-        conn.setUseCaches(false);
-        conn.setRequestProperty("Accept-Encoding", "identity");
-        conn.setRequestProperty("Content-Type", "application/json");
-        byte[] bytes = (body == null ? "" : body).getBytes(StandardCharsets.UTF_8);
-        conn.setDoOutput(true);
-        conn.setFixedLengthStreamingMode(bytes.length);
-        try (OutputStream os = conn.getOutputStream()) { os.write(bytes); }
-        int code = conn.getResponseCode();
-        InputStream is = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
-        StringBuilder sb = new StringBuilder();
-        if (is != null) {
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = br.readLine()) != null) sb.append(line);
+        try {
+            conn.setConnectTimeout(4000);
+            conn.setReadTimeout(6000);
+            conn.setRequestMethod("POST");
+            conn.setUseCaches(false);
+            conn.setRequestProperty("Accept-Encoding", "identity");
+            conn.setRequestProperty("Content-Type", "application/json");
+            byte[] bytes = (body == null ? "" : body).getBytes(StandardCharsets.UTF_8);
+            conn.setDoOutput(true);
+            conn.setFixedLengthStreamingMode(bytes.length);
+            try (OutputStream os = conn.getOutputStream()) { os.write(bytes); }
+            int code = conn.getResponseCode();
+            InputStream is = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            StringBuilder sb = new StringBuilder();
+            if (is != null) {
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
             }
+            if (code >= 400) throw new IllegalStateException("HTTP " + code);
+            return sb.toString();
+        } finally {
+            conn.disconnect();
         }
-        conn.disconnect();
-        if (code >= 400) throw new IllegalStateException("HTTP " + code);
-        return sb.toString();
     }
 
     private static String requestSessionId() throws Exception {
@@ -880,36 +899,39 @@ public boolean snapshot() {
 
     private static String http(String method, String urlStr, String sessionId, String body) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
-        conn.setConnectTimeout(5000);
-        conn.setReadTimeout(8000);
-        conn.setRequestMethod(method);
-        conn.setUseCaches(false);
-        conn.setRequestProperty("Accept-Encoding", "identity");
-        if (sessionId != null) {
-            conn.setRequestProperty("sessionid", sessionId);
-            conn.setRequestProperty("Cookie", "SessionID=" + sessionId);
-            conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
-        }
-        if ("POST".equals(method)) {
-            conn.setDoOutput(true);
-            byte[] bytes = (body == null ? "" : body).getBytes(StandardCharsets.UTF_8);
-            conn.setFixedLengthStreamingMode(bytes.length);
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(bytes);
+        try {
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(8000);
+            conn.setRequestMethod(method);
+            conn.setUseCaches(false);
+            conn.setRequestProperty("Accept-Encoding", "identity");
+            if (sessionId != null) {
+                conn.setRequestProperty("sessionid", sessionId);
+                conn.setRequestProperty("Cookie", "SessionID=" + sessionId);
+                conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
             }
-        }
-        int code = conn.getResponseCode();
-        InputStream is = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
-        StringBuilder sb = new StringBuilder();
-        if (is != null) {
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = br.readLine()) != null) sb.append(line);
+            if ("POST".equals(method)) {
+                conn.setDoOutput(true);
+                byte[] bytes = (body == null ? "" : body).getBytes(StandardCharsets.UTF_8);
+                conn.setFixedLengthStreamingMode(bytes.length);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(bytes);
+                }
             }
+            int code = conn.getResponseCode();
+            InputStream is = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            StringBuilder sb = new StringBuilder();
+            if (is != null) {
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
+            }
+            if (code >= 400) throw new IllegalStateException("HTTP " + code);
+            return sb.toString();
+        } finally {
+            conn.disconnect();
         }
-        conn.disconnect();
-        if (code >= 400) throw new IllegalStateException("HTTP " + code);
-        return sb.toString();
     }
 
     private static String extractDataString(String resp) {

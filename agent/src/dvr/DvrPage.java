@@ -187,6 +187,8 @@ final class DvrPage {
     private final int H;
     private final List<WidgetModel> children = new ArrayList<>();
     private final List<Shape> shapes = new ArrayList<>();
+    private volatile boolean closed;
+    private java.util.concurrent.ScheduledFuture<?> maintenance;
     private boolean attached;
     private TextArea recTimeLabel;
 
@@ -331,9 +333,9 @@ final class DvrPage {
         initTheme();
         DvrAgent.log("PAGE_INIT view w=" + W + " h=" + H + " stage=" + stage.get_width() + "x" + stage.get_height() + " offset=" + offset);
         rebuild();
-        TIMER.scheduleWithFixedDelay(() -> {
+        maintenance = TIMER.scheduleWithFixedDelay(() -> {
             try {
-                if (!attached) return;
+                if (closed || !attached) return;
                 // 页面被新版 agent 热更新摘掉后，旧页面的定时器自行关闭退出
                 if (!isAttached()) { try { close(); } catch (Throwable ignored) {} return; }
                 if (refreshAccent()) DvrAgent.later(this::rebuild);
@@ -617,7 +619,6 @@ final class DvrPage {
     void resumeVisible() {
         if (!attached) return;
         try {
-            yielded = false;
             view.set_visible(true);
             if (dockHome != null) dockHome.set_visible(true);
             ensureOnTop();
@@ -641,33 +642,27 @@ final class DvrPage {
         view.repaint();
     }
 
-    private boolean yielded;
-
-    void setYielded(boolean hide) {
-        if (!attached || yielded == hide) return;
-        yielded = hide;
-        try {
-            view.set_visible(!hide);
-            if (dockHome != null) dockHome.set_visible(!hide);
-            if (!hide) ensureOnTop();
-            view.invalidate();
-            view.repaint();
-            host.repaint();
-            DvrAgent.log("DVR_YIELD hide=" + hide);
-        } catch (Throwable error) {
-            DvrAgent.log("DVR_YIELD_ERR " + error);
-        }
-    }
-
     void close() {
-        if (!attached) return;
+        if (!attached || closed) return;
         attached = false;
+        closed = true;
+        if (maintenance != null) {
+            try { maintenance.cancel(false); } catch (Throwable ignored) {}
+            maintenance = null;
+        }
+        try {
+            SkinInformationService sis = ServiceManager.skinInformationService;
+            if (sis != null && themeReceiver != null) sis.removeSkinInformationReceiver(themeReceiver);
+        } catch (Throwable ignored) {}
+        themeReceiver = null;
         boolean hadLink = connected || connecting;
         connGen++;
         connected = false;
         connecting = false;
         stopPlayback();
         stopLiveStream();
+        liveStream = null;
+        filePlayer = null;
         if (hadLink) NET.execute(() -> dvr.wifiDisconnect());
         long c0 = System.nanoTime();
         try {
@@ -685,6 +680,8 @@ final class DvrPage {
                 dockHome = null;
             }
             view.deInit();
+            children.clear();
+            shapes.clear();
             long c3 = System.nanoTime();
             DvrAgent.log("DVR_CLOSE_MS deact=" + (c1 - c0) / 1_000_000L + " set=" + (c2 - c1) / 1_000_000L
                     + " deinit=" + (c3 - c2) / 1_000_000L + " total=" + (c3 - c0) / 1_000_000L);
@@ -759,6 +756,7 @@ final class DvrPage {
 
     private void onThemeChanged() {
         DvrAgent.later(() -> {
+            if (closed || !attached) return;
             try {
                 boolean systemDay = isSystemDayMode();
                 boolean modeChanged = (systemDay != day);
@@ -774,6 +772,7 @@ final class DvrPage {
     // ====================== 构建 ======================
 
     private void rebuild() {
+        if (closed) return;
         synchronized (this) {
             children.clear();
             shapes.clear();
@@ -818,7 +817,21 @@ final class DvrPage {
         view.set_colorBackground(bg());
         WidgetModel[] arr = children.toArray(new WidgetModel[0]);
         long t0 = System.nanoTime();
+        WidgetModel[] old = view.getChildren();
+        if (old != null) old = Arrays.copyOf(old, old.length);
+        if (old != null) {
+            for (WidgetModel w : old) {
+                if (w == null) continue;
+                try { if (w.is_activated()) w.deActivate(); } catch (Throwable ignored) {}
+            }
+        }
         view.setChildren(arr);
+        if (old != null) {
+            for (WidgetModel w : old) {
+                if (w == null) continue;
+                try { w.deInit(); } catch (Throwable ignored) {}
+            }
+        }
         long t1 = System.nanoTime();
         if (view.is_activated()) {
             for (WidgetModel c : arr) {
@@ -1268,7 +1281,9 @@ final class DvrPage {
         liveOverlayLabels.clear();
         livePaints = 0;
         boolean ok = liveStream.start((frame, w, h) -> {
+            if (closed) return;
             synchronized (liveLock) {
+                if (closed) return;
                 // 生产者帧缓冲会循环复用：进入页面锁后立刻复制一份自有副本，避免 UI 异步绘制时读到被下一帧覆盖的半截数据（碎屏/花屏）
                 if (liveFrame == null || liveFrame.length != frame.length) liveFrame = new byte[frame.length];
                 System.arraycopy(frame, 0, liveFrame, 0, frame.length);
@@ -1290,8 +1305,15 @@ final class DvrPage {
 
     private void stopLiveStream() {
         liveUiPosted.set(false);
+        boolean wasRunning = liveStream != null && liveStream.isRunning();
         if (liveStream != null) liveStream.stop();
-        if (connected) NET.execute(() -> dvr.setAppLive(false));
+        if (wasRunning || connected) NET.execute(() -> dvr.setAppLive(false));
+        synchronized (liveLock) {
+            livePaintBuf = null;
+            livePaintPool = new byte[4][];
+            livePaintPoolIdx = 0;
+            liveFrame = null;
+        }
     }
 
     private void onLiveFrame() {
@@ -1600,20 +1622,22 @@ final class DvrPage {
     }
 
     private void onPlayerFrame(int gen) {
+        if (closed) return;
         try {
             if (!attached || playerIndex < 0 || gen != playGen || playerIsPhoto) return;
-            byte[] frame;
             int fw, fh;
             synchronized (playFrameLock) {
                 playFramePostQueued = false;
-                if (!playFramePending) return;
-                frame = playPendingFrame;
+                if (!playFramePending || closed) return;
                 fw = playPendingW;
                 fh = playPendingH;
-                playPendingFrame = null;
+                if (closed) return;
+                if (playFrame == null || playFrame.length != playPendingFrame.length) {
+                    playFrame = new byte[playPendingFrame.length];
+                }
+                System.arraycopy(playPendingFrame, 0, playFrame, 0, playPendingFrame.length);
                 playFramePending = false;
             }
-            playFrame = frame;
             playFrameW = fw;
             playFrameH = fh;
             playFrames++;
