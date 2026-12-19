@@ -750,16 +750,23 @@ final class DvrPage {
     private void buildHeader() {
         label("Title", "行车记录仪", 44, 16, 300, 50, 38, fg(), 0, 1, FONT_HEAD);
 
-        // 页签在标题与退出按钮之间居中排列，避免挤在标题旁显得突兀
+        // 页签在标题与右侧按钮之间居中排列
         int closeW = 104, closeX = W - 44 - closeW;
         addRR(closeX, 28, closeW, 48, 24, card());
         addClickable("Close", "退出", closeX, 28, closeW, 48, 24, fg(), 1, this::close);
+        if (connected || connecting) {
+            int dcW = 150, dcX = closeX - 12 - dcW;
+            addRR(dcX, 28, dcW, 48, 24, connected ? tile() : card());
+            addClickable("HeaderStop", connected ? "断开连接" : "取消连接", dcX, 28, dcW, 48, 23, fg(), 1,
+                    this::stopPreview);
+        }
 
         int tabH = 50, tabGap = 10, tabY = 28;
         int[] widths = {156, 156, 124};
         String[] names = {"实时画面", "我的文件", "设置"};
         int total = widths[0] + widths[1] + widths[2] + tabGap * 2;
-        int x = (344 + closeX - total) / 2;
+        int rightBound = (connected || connecting) ? closeX - 12 - 150 : closeX;
+        int x = (344 + rightBound - total) / 2;
         for (int i = 0; i < 3; i++) {
             final int idx = i;
             drawTabPill("Tab" + i, names[i], x, tabY, widths[i], tabH, tab == i, () -> {
@@ -782,8 +789,18 @@ final class DvrPage {
     }
 
     private void buildFooter() {
-        // 底部消息条：各页签共用；实时预览页已在下方单独预留了这 38px，不再和卡片重叠
         if (actionMsg.isEmpty()) return;
+        // 实时预览页：提示浮在视频画面底部居中，不再占用底部一行
+        if (tab == 0 && !liveFullscreen && playerIndex < 0 && !overlayConnect && overlayChoiceKey == null) {
+            int x0 = 44, y0 = 112, x1 = W - 44, y1 = H - 24;
+            int bw = x1 - x0;
+            int vw = bw - 300 - 18, vh = y1 - y0;
+            int pw = Math.min(vw - 48, 680);
+            int px = x0 + (vw - pw) / 2, py = y0 + vh - 84;
+            addRR(px, py, pw, 42, 21, overlayBg());
+            label("Foot", actionMsg, px + 20, py + 4, pw - 40, 34, 20, color(245, 245, 247), 1);
+            return;
+        }
         int x0 = 44, x1 = W - 44;
         int fy = H - 58;
         addRR(x0, fy, x1 - x0, 36, 18, card());
@@ -817,10 +834,9 @@ final class DvrPage {
     private void buildLive() {
         int x0 = 44, y0 = 112, x1 = W - 44, y1 = H - 24;
         int bw = x1 - x0;
-        // 右侧竖排三块卡片（存储卡 / 拍照 / 紧急录像），底部留出一行消息条
+        // 右侧竖排三块卡片（存储卡 / 拍照 / 紧急录像）
         int sideW = 300, sideGap = 18, tileGap = 12;
-        int msgH = 38;
-        int areaBottom = y1 - msgH - 10;
+        int areaBottom = y1;
         int vx = x0, vy = y0, vw = bw - sideW - sideGap, vh = areaBottom - y0;
         addRR(vx, vy, vw, vh, 28, screenBg());
         addVideoLayer(vx, vy, vw, vh);
@@ -842,22 +858,19 @@ final class DvrPage {
             label("ConnState", "未连接", vx + 66, vy + 22, 146, 46, 22, muted(), 0);
         }
 
-        // 右上角主操作
+        // 右上角主操作：断开连接已移到顶部标题栏，这里只保留全屏（未连接时仍是连接入口）
         int actW = 210, actH = 52;
         int actX = vx + vw - 24 - actW, actY = vy + 20;
         if (connected) {
-            addRR(actX, actY, actW, actH, actH / 2, tile());
-            addClickable("StopPrev", "断开连接", actX, actY, actW, actH, 23, fg(), 1, this::stopPreview);
-            int fsW = 112, fsGap = 44;
-            int fsX = actX - fsGap - fsW;
+            int fsW = 112;
+            int fsX = vx + vw - 24 - fsW;
             addRR(fsX, actY, fsW, actH, actH / 2, accent());
             addClickable("LiveFullscreen", "全屏", fsX, actY, fsW, actH, 23, accentFg(), 1, () -> {
                 liveFullscreen = true;
                 rebuild();
             }, FONT_BOLD);
         } else if (connecting) {
-            addRR(actX, actY, actW, actH, actH / 2, tile());
-            addClickable("StopPrev", "取消连接", actX, actY, actW, actH, 23, fg(), 1, this::stopPreview);
+            // 取消连接在顶部标题栏
         } else {
             addRR(actX, actY, actW, actH, actH / 2, accent());
             addClickable("Connect", "连接记录仪", actX, actY, actW, actH, 23, accentFg(), 1, this::startConnect, FONT_BOLD);
