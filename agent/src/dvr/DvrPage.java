@@ -782,10 +782,12 @@ final class DvrPage {
     }
 
     private void buildFooter() {
-        // 底部不再常驻显示型号；型号已在实时画面区域展示，这里只在有临时操作提示时短暂显示
+        // 底部消息条：各页签共用；实时预览页已在下方单独预留了这 38px，不再和卡片重叠
         if (actionMsg.isEmpty()) return;
-        int footY = H - 32;
-        label("Foot", actionMsg, 44, footY, W - 88, 26, 18, fg(), 0);
+        int x0 = 44, x1 = W - 44;
+        int fy = H - 58;
+        addRR(x0, fy, x1 - x0, 36, 18, card());
+        label("Foot", actionMsg, x0 + 20, fy + 2, x1 - x0 - 40, 32, 19, fg(), 0);
     }
 
     // 实时画面全屏预览：视频铺满整页，只保留左上角状态和右上角退出按钮
@@ -815,11 +817,11 @@ final class DvrPage {
     private void buildLive() {
         int x0 = 44, y0 = 112, x1 = W - 44, y1 = H - 24;
         int bw = x1 - x0;
-        int tileGap = 18;
-        int bottomH = 96;
-        int bottomY = y1 - bottomH;
-        int videoH = bottomY - 18 - y0;
-        int vx = x0, vy = y0, vw = bw, vh = videoH;
+        // 右侧竖排三块卡片（存储卡 / 拍照 / 紧急录像），底部留出一行消息条
+        int sideW = 300, sideGap = 18, tileGap = 12;
+        int msgH = 38;
+        int areaBottom = y1 - msgH - 10;
+        int vx = x0, vy = y0, vw = bw - sideW - sideGap, vh = areaBottom - y0;
         addRR(vx, vy, vw, vh, 28, screenBg());
         addVideoLayer(vx, vy, vw, vh);
         addShapeLayer(shapes.size()); // 视频之上的状态胶囊/按钮底色，避免被实时画面盖住
@@ -881,28 +883,30 @@ final class DvrPage {
                     vx, cy + 42, vw, 30, 19, connError.isEmpty() ? muted2() : red(), 1);
         }
 
-        // 底部三块卡片：存储卡 / 拍照 / 紧急录像
-        int tileW = (bw - tileGap * 2) / 3;
-        int bx1 = x0, bx2 = x0 + tileW + tileGap, bx3 = x0 + (tileW + tileGap) * 2;
-        addRR(bx1, bottomY, tileW, bottomH, 24, card());
-        label("StoreHead", "存储卡", bx1 + 26, bottomY + 14, 160, 26, 19, muted2(), 0);
+        // 右侧竖排三块卡片：存储卡 / 拍照 / 紧急录像
+        int sx = vx + vw + sideGap;
+        int sideH = areaBottom - y0;
+        int tileH = (sideH - tileGap * 2) / 3;
+        int ty1 = y0, ty2 = y0 + tileH + tileGap, ty3 = y0 + (tileH + tileGap) * 2;
+        addRR(sx, ty1, sideW, tileH, 24, card());
+        label("StoreHead", "存储卡", sx + 24, ty1 + 16, 160, 26, 19, muted2(), 0);
         boolean hasStore = connected && sdCapacityKb > 0;
-        label("StoreVal", hasStore ? storageSummary() : "— —", bx1 + 26, bottomY + 42, tileW - 120, 36, 28,
+        label("StoreVal", hasStore ? storageSummary() : "— —", sx + 24, ty1 + tileH / 2 - 12, sideW - 48, 36, 25,
                 hasStore ? fg() : muted2(), 0, 1, FONT_BOLD);
-        addCircle(bx1 + tileW - 74, bottomY + 30, 5, hasStore ? green() : muted2());
-        label("StoreOk", hasStore ? "正常" : "未连接", bx1 + tileW - 62, bottomY + 16, 58, 28, 18,
+        addCircle(sx + 30, ty1 + tileH - 32, 5, hasStore ? green() : muted2());
+        label("StoreOk", hasStore ? "正常" : "未连接", sx + 44, ty1 + tileH - 48, 120, 28, 18,
                 hasStore ? muted() : muted2(), 0);
 
         boolean act = connected;
-        addRR(bx2, bottomY, tileW, bottomH, 24, act ? tile() : card());
-        addClickable("Snap", "", bx2, bottomY, tileW, bottomH, 20, fg(), 1, this::snap);
-        label("SnapT", "拍照", bx2 + 28, bottomY + 16, tileW - 56, 38, 30, act ? fg() : muted2(), 0, 1, FONT_BOLD);
-        label("SnapS", "保存当前预览截图", bx2 + 28, bottomY + 58, tileW - 56, 24, 18, act ? muted() : muted2(), 0);
+        addRR(sx, ty2, sideW, tileH, 24, act ? tile() : card());
+        addClickable("Snap", "", sx, ty2, sideW, tileH, 20, fg(), 1, this::snap);
+        label("SnapT", "拍照", sx + 24, ty2 + tileH / 2 - 34, sideW - 48, 38, 30, act ? fg() : muted2(), 0, 1, FONT_BOLD);
+        label("SnapS", "保存当前预览截图", sx + 24, ty2 + tileH / 2 + 8, sideW - 48, 24, 18, act ? muted() : muted2(), 0);
 
-        addRR(bx3, bottomY, tileW, bottomH, 24, act ? red() : card());
-        addClickable("Sos", "", bx3, bottomY, tileW, bottomH, 20, fg(), 1, this::emergency);
-        label("SosT", "紧急录像", bx3 + 28, bottomY + 16, tileW - 56, 38, 30, act ? color(255, 246, 244) : muted2(), 0, 1, FONT_BOLD);
-        label("SosS", "碰撞自动触发 · 点此调灵敏度", bx3 + 28, bottomY + 58, tileW - 56, 24, 18, act ? color(255, 224, 220) : muted2(), 0);
+        addRR(sx, ty3, sideW, tileH, 24, act ? red() : card());
+        addClickable("Sos", "", sx, ty3, sideW, tileH, 20, fg(), 1, this::emergency);
+        label("SosT", "紧急录像", sx + 24, ty3 + tileH / 2 - 34, sideW - 48, 38, 30, act ? color(255, 246, 244) : muted2(), 0, 1, FONT_BOLD);
+        label("SosS", "碰撞触发 · 灵敏度设置", sx + 24, ty3 + tileH / 2 + 8, sideW - 48, 24, 18, act ? color(255, 224, 220) : muted2(), 0);
     }
 
     private String ssidText() {

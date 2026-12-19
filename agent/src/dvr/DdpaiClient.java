@@ -305,7 +305,40 @@ final class DdpaiClient implements DvrAdapter {
             Matcher mi = Pattern.compile("\"index\"\\s*:\\s*\"(\\d+)\"[^}]*?\"(?:bvideoname|imgname)\"\\s*:\\s*\"([^\"]+)\"").matcher(eventData);
             while (mi.find()) lists.idxByName.put(mi.group(2), mi.group(1));
         }
+        // 照片目录：事件列表里的 imgname 不一定包含记录仪抓拍/截图，单独查 Config.cgi 的 photo 目录
+        // （盯盯拍 App 的“照片/相册”就是读这个目录，新拍的照片不在这里就说明确实没写到卡上）。
+        try {
+            String photoDirResp = http("GET", "http://" + HOST
+                    + "/cgi-bin/Config.cgi?action=dir&property=photo&format=all&backward=0&count=40&from=0", null, null);
+            DvrAgent.log("CAM_HTTP_PHOTODIR " + abbreviate(photoDirResp, 240));
+            String[] dirPhotos = parseDirPhotoNames(photoDirResp);
+            if (dirPhotos.length > 0) {
+                java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>();
+                for (String n : dirPhotos) if (n != null && n.length() > 0) merged.add(n);
+                if (lists.photo != null) for (String n : lists.photo) if (n != null && n.length() > 0) merged.add(n);
+                lists.photo = merged.toArray(new String[0]);
+            }
+            DvrAgent.log("CAM_PHOTO_COUNT dir=" + dirPhotos.length + " merged=" + (lists.photo == null ? 0 : lists.photo.length));
+        } catch (Throwable error) {
+            DvrAgent.log("CAM_HTTP_PHOTODIR_ERR " + error);
+        }
         return lists;
+    }
+
+    /** 解析 Config.cgi?action=dir&property=photo 的 XML：<file ...><name>xxx</name>...</file>。 */
+    private static String[] parseDirPhotoNames(String resp) {
+        java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        if (resp == null) return new String[0];
+        String data = extractDataString(resp);
+        String xml = data != null ? data : resp;
+        Matcher m = Pattern.compile("<name>\\s*([^<]+?)\\s*</name>").matcher(xml);
+        while (m.find()) {
+            String n = m.group(1).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").trim();
+            if (n.length() == 0) continue;
+            if (!out.contains(n)) out.add(n);
+            if (out.size() >= 40) break;
+        }
+        return out.toArray(new String[0]);
     }
 
     public DvrAdapter.SettingsSchema fetchSettings() throws Exception {
@@ -458,7 +491,13 @@ final class DdpaiClient implements DvrAdapter {
 
         static String urlFor(String name) {
             try {
-                String enc = java.net.URLEncoder.encode(name == null ? "" : name, "UTF-8").replace("+", "%20");
+                String raw = name == null ? "" : name;
+                StringBuilder enc = new StringBuilder();
+                String[] parts = raw.split("/", -1);
+                for (int i = 0; i < parts.length; i++) {
+                    if (i > 0) enc.append('/');
+                    enc.append(java.net.URLEncoder.encode(parts[i], "UTF-8").replace("+", "%20"));
+                }
                 return "http://" + HOST + "/" + enc;
             } catch (Throwable error) {
                 return "http://" + HOST + "/" + name;
