@@ -1,4 +1,4 @@
-package dvr28;
+package dvr29;
 
 import de.vw.mib.configuration.SkinInformationReceiver;
 import de.vw.mib.configuration.SkinInformationService;
@@ -146,15 +146,15 @@ final class DvrPage {
             addRR(x, y + h + i * 2, Math.max(1, w - 1), 2, 0,
                     colorHex(blendHex(rail, fadeBase, weight)));
         }
-        // 左侧内阴影：从内边缘一条清晰暗线开始，向左朝系统常驻区渐淡；上下小圆角收口
+        // 左侧内阴影：平直贴齐选中块左/上/下边缘，内边缘一条清晰暗线，向左朝系统常驻区渐淡
         int mid = blendHex(top, bottom, 0.5);
         double[] strength = day
-                ? new double[] { 0.12, 0.19, 0.26, 0.33, 0.40 }
-                : new double[] { 0.14, 0.21, 0.28, 0.35, 0.43 };
+                ? new double[] { 0.12, 0.17, 0.22, 0.27, 0.32 }
+                : new double[] { 0.14, 0.19, 0.24, 0.29, 0.34 };
         for (int i = 0; i < 5; i++) {
             int bw = 10 - i * 2;
             int c = blendHex(mid, 0x000000, strength[4 - i]);
-            addRR(x, y + 1, bw, h - 2, Math.min(4, Math.max(1, bw / 2)), colorHex(c));
+            addRR(x, y, bw, h, 0, colorHex(c));
         }
     }
 
