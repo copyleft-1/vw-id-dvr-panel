@@ -122,15 +122,54 @@ final class DvrPage {
         return n <= 1 ? b : a + (b - a) * i / (double) (n - 1);
     }
 
-    private static int capInset(int col) {
-        // 圆角加在阴影区右侧那条清晰暗线的上/下端；左侧仍平直延伸
-        double d = 10.0 - (col + 0.5);
-        double r = 5.0;
-        if (d >= r) return 0;
-        double x = r - d;
-        return (int) Math.round(r - Math.sqrt(Math.max(0.0, r * r - x * x)));
-    }
+    private static final int RAIL_CURVE_R = 8;
+    private static final int RAIL_LINE_X = 10;
+    private static final int RAIL_SHADOW_W = 24;
 
+    /**
+     * 左侧内阴影位图：阴影右边界是一条圆角边线的左缘（基线 x=10，上下端以 R=8 向右收圆）。
+     * 阴影从边线向左平滑变淡；选中块伸到 x=0，顶/底贴页边时同样跟随圆角。
+     */
+    private void addRoundedShadowBitmap(int x, int y, int w, int h, double maxA,
+                                        boolean roundTop, boolean roundBottom) {
+        if (h <= 0 || w <= 0) return;
+        byte[] px = new byte[w * h * 4];
+        for (int yy = 0; yy < h; yy++) {
+            double xb = RAIL_LINE_X;
+            if (roundTop && yy < RAIL_CURVE_R) {
+                double t = RAIL_CURVE_R - yy;
+                xb = RAIL_LINE_X + RAIL_CURVE_R
+                        - Math.sqrt(Math.max(0.0, RAIL_CURVE_R * RAIL_CURVE_R - t * t));
+            } else if (roundBottom && yy > h - RAIL_CURVE_R) {
+                double t = yy - (h - RAIL_CURVE_R);
+                xb = RAIL_LINE_X + RAIL_CURVE_R
+                        - Math.sqrt(Math.max(0.0, RAIL_CURVE_R * RAIL_CURVE_R - t * t));
+            }
+            int absY = y + yy;
+            for (int xx = 0; xx < w; xx++) {
+                double cx = xx + 0.5;
+                if (cx > xb + 0.5) break;
+                int absX = x + xx;
+                if (absX < 16 && absY > H - 16) {
+                    double dx = 16.0 - absX;
+                    double dy = absY - (H - 16.0);
+                    if (dx * dx + dy * dy > 256.0) continue;
+                }
+                double u = Math.min(1.0, cx / xb);
+                double strength = maxA * (0.15 + 0.85 * u);
+                if (xb - cx <= 1.3) strength *= 1.16;
+                if (cx > xb - 0.5) {
+                    double cov = Math.max(0.0, Math.min(1.0, xb + 0.5 - cx));
+                    strength *= cov;
+                }
+                int a = (int) Math.round(255.0 * Math.max(0.0, Math.min(0.94, strength)));
+                if (a <= 0) continue;
+                int p = (yy * w + xx) * 4;
+                px[p] = 0; px[p + 1] = 0; px[p + 2] = 0; px[p + 3] = (byte) a;
+            }
+        }
+        shapes.add(new Shape(x, y, w, h, w, h, px));
+    }
     private void addActiveNavTile(int x, int y, int w, int h) {
         // 选中块：面状主题色轻微渐变；左侧 10px 内阴影；下方柔和漫反射光晕（位图渐隐，两侧柔边内收）
         int rail = day ? 0xECEDEF : 0x0E0E0E;
@@ -174,45 +213,17 @@ final class DvrPage {
         shapes.add(new Shape(x, y + h, w, glowH, w, glowH, px));
         // 背景通高竖线穿过光晕区域时保持连续
         addRailLineShadow(y + h, glowH);
-        // 左侧内阴影：10 条 1px 渐变竖列，贴齐选中块边缘；顶/底若在栏端则带小圆角
-        int mid = blendHex(top, bottom, 0.5);
-        double a0 = day ? 0.12 : 0.14, a1 = day ? 0.31 : 0.34;
-        boolean roundTop = (y == 0), roundBottom = (y + h >= H);
-        for (int col = 0; col < 10; col++) {
-            int ti = roundTop ? capInset(col) : 0;
-            int bi = roundBottom ? capInset(col) : 0;
-            int chh = h - ti - bi;
-            if (chh <= 0) continue;
-            int c = blendHex(mid, 0x000000, ramp(a0, a1, col, 10));
-            addRR(x + col, y + ti, 1, chh, 0, colorHex(c));
-        }
+        // 左侧内阴影：阴影右边界带圆角，宽度随弧度变化，阴影同步形成小弧度
+        addRoundedShadowBitmap(x, y, RAIL_SHADOW_W, h, day ? 0.31 : 0.34, y == 0, y + h >= H);
     }
 
     /** 整个左侧标签栏通高的内凹分割线：线在常驻区边缘向右约 10px，阴影向左渐淡，上下小圆角并避开左下圆角。 */
+    /** 整个左侧标签栏通高的内阴影：右边界带上下小圆角（R=8），阴影向左渐淡并跟随圆角弧度。 */
     private void addRailLineShadow(int sy, int sh) {
-        int rail = day ? 0xECEDEF : 0x0E0E0E;
-        double a0 = day ? 0.02 : 0.05, a1 = day ? 0.12 : 0.18;
         boolean full = (sy == 0 && sh >= H);
-        for (int col = 0; col < 10; col++) {
-            int y = sy, hh = sh;
-            if (full) {
-                int ti = capInset(col), bi = capInset(col);
-                y = sy + ti;
-                int end = sy + sh - bi;
-                double cx = col + 0.5;
-                if (cx < 16.0) {
-                    int circleEnd = (int) Math.floor(H - 16.0
-                            + Math.sqrt(Math.max(0.0, 256.0 - (16.0 - cx) * (16.0 - cx)))) - 1;
-                    if (circleEnd < end) end = circleEnd;
-                }
-                hh = end - y;
-            }
-            if (hh <= 0) continue;
-            int c = blendHex(rail, 0x000000, ramp(a0, a1, col, 10));
-            addRR(col, y, 1, hh, 0, colorHex(c));
-        }
+        double maxA = day ? 0.125 : 0.185;
+        addRoundedShadowBitmap(0, sy, RAIL_SHADOW_W, sh, maxA, full, full);
     }
-
     private void addCardBox(int x, int y, int w, int h, int r) {
         if (day) addRR(x - 1, y - 1, w + 2, h + 2, r + 1, color(199, 201, 205));
         addRR(x, y, w, h, r, card());
