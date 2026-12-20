@@ -118,8 +118,18 @@ final class DvrPage {
         return (r << 16) | (g << 8) | bl;
     }
 
+    private static double ramp(double a, double b, int i, int n) {
+        return n <= 1 ? b : a + (b - a) * i / (double) (n - 1);
+    }
+
+    private static int capInset(int col) {
+        double cx = col + 0.5;
+        double d = cx - 5.0;
+        return (int) Math.round(5.0 - Math.sqrt(Math.max(0.0, 25.0 - d * d)));
+    }
+
     private void addActiveNavTile(int x, int y, int w, int h) {
-        // 选中块：面状主题色轻微渐变；左侧 10px 内阴影（内边缘清晰、向系统常驻区渐淡）；下方中间柔光光晕（两侧内收）
+        // 选中块：面状主题色轻微渐变；左侧 10px 内阴影；下方柔和漫反射光晕（位图渐隐，两侧柔边内收）
         int rail = day ? 0xECEDEF : 0x0E0E0E;
         int top = blendHex(accentRgb, day ? 0xFFFFFF : 0xE8E8E8, day ? 0.12 : 0.10);
         int bottom = blendHex(accentRgb, 0x000000, day ? 0.10 : 0.08);
@@ -138,41 +148,67 @@ final class DvrPage {
                         colorHex(blendHex(leftCol, rightCol, vy)));
             }
         }
-        // 下方柔光光晕：只在中间大部分宽度出现，逐层内收形成小弧度，两侧留空（日/夜都恢复）
-        int glowLayers = 8, glowH = glowLayers * 2;
+        // 下方柔光光晕：逐像素平滑衰减，中间实、左右柔边并随向下内收，避免生硬阶梯
+        int glowH = 24;
         int fadeBase = blendHex(bottom, 0x000000, 0.10);
-        for (int i = 0; i < glowLayers; i++) {
-            double remain = 1.0 - i / (double) glowLayers;
-            double weight = (day ? 0.42 : 0.38) * remain * remain;
-            int inset = 4 + i * 2;
-            int gw = Math.max(20, w - inset * 2);
-            addRR(x + (w - gw) / 2, y + h + i * 2, gw, 2, 0,
-                    colorHex(blendHex(rail, fadeBase, weight)));
+        int fr = (fadeBase >> 16) & 255, fg = (fadeBase >> 8) & 255, fb = fadeBase & 255;
+        double maxA = day ? 0.34 : 0.32;
+        byte[] px = new byte[w * glowH * 4];
+        for (int yy = 0; yy < glowH; yy++) {
+            double ty = yy / (double) glowH;
+            double hw = (w / 2.0 - 4.0) - ty * 8.0;
+            double ay = Math.pow(1.0 - ty, 1.55);
+            for (int xx = 0; xx < w; xx++) {
+                double dx = xx - (w - 1) / 2.0;
+                double u = (hw - Math.abs(dx)) / 12.0;
+                if (u <= 0) continue;
+                if (u > 1) u = 1;
+                double ax = u * u * (3.0 - 2.0 * u);
+                int a = (int) Math.round(255.0 * maxA * ax * ay);
+                if (a <= 0) continue;
+                int p = (yy * w + xx) * 4;
+                px[p] = (byte) fr; px[p + 1] = (byte) fg; px[p + 2] = (byte) fb; px[p + 3] = (byte) a;
+            }
         }
+        shapes.add(new Shape(x, y + h, w, glowH, w, glowH, px));
         // 背景通高竖线穿过光晕区域时保持连续
         addRailLineShadow(y + h, glowH);
-        // 左侧内阴影：平直贴齐选中块左/上/下边缘，内边缘一条清晰暗线，向左朝系统常驻区渐淡
+        // 左侧内阴影：10 条 1px 渐变竖列，贴齐选中块边缘；顶/底若在栏端则带小圆角
         int mid = blendHex(top, bottom, 0.5);
-        double[] strength = day
-                ? new double[] { 0.12, 0.17, 0.22, 0.27, 0.31 }
-                : new double[] { 0.14, 0.19, 0.24, 0.29, 0.34 };
-        for (int i = 0; i < 5; i++) {
-            int bw = 10 - i * 2;
-            int c = blendHex(mid, 0x000000, strength[4 - i]);
-            addRR(x, y, bw, h, 0, colorHex(c));
+        double a0 = day ? 0.12 : 0.14, a1 = day ? 0.31 : 0.34;
+        boolean roundTop = (y == 0), roundBottom = (y + h >= H);
+        for (int col = 0; col < 10; col++) {
+            int ti = roundTop ? capInset(col) : 0;
+            int bi = roundBottom ? capInset(col) : 0;
+            int chh = h - ti - bi;
+            if (chh <= 0) continue;
+            int c = blendHex(mid, 0x000000, ramp(a0, a1, col, 10));
+            addRR(x + col, y + ti, 1, chh, 0, colorHex(c));
         }
     }
 
-    /** 整个左侧标签栏通高的内凹分割线：线在常驻区边缘向右约 10px，阴影从线向左朝常驻区渐淡。 */
+    /** 整个左侧标签栏通高的内凹分割线：线在常驻区边缘向右约 10px，阴影向左渐淡，上下小圆角并避开左下圆角。 */
     private void addRailLineShadow(int sy, int sh) {
         int rail = day ? 0xECEDEF : 0x0E0E0E;
-        double[] strength = day
-                ? new double[] { 0.02, 0.04, 0.06, 0.08, 0.11 }
-                : new double[] { 0.04, 0.07, 0.10, 0.13, 0.17 };
-        for (int i = 0; i < 5; i++) {
-            int bw = 10 - i * 2;
-            int c = blendHex(rail, 0x000000, strength[4 - i]);
-            addRR(0, sy, bw, sh, 0, colorHex(c));
+        double a0 = day ? 0.02 : 0.05, a1 = day ? 0.12 : 0.18;
+        boolean full = (sy == 0 && sh >= H);
+        for (int col = 0; col < 10; col++) {
+            int y = sy, hh = sh;
+            if (full) {
+                int ti = capInset(col), bi = capInset(col);
+                y = sy + ti;
+                int end = sy + sh - bi;
+                double cx = col + 0.5;
+                if (cx < 16.0) {
+                    int circleEnd = (int) Math.floor(H - 16.0
+                            + Math.sqrt(Math.max(0.0, 256.0 - (16.0 - cx) * (16.0 - cx)))) - 1;
+                    if (circleEnd < end) end = circleEnd;
+                }
+                hh = end - y;
+            }
+            if (hh <= 0) continue;
+            int c = blendHex(rail, 0x000000, ramp(a0, a1, col, 10));
+            addRR(col, y, 1, hh, 0, colorHex(c));
         }
     }
 
@@ -876,7 +912,7 @@ final class DvrPage {
                 + " inv=" + (t3 - t2) / 1_000_000L + " total=" + (t3 - t0) / 1_000_000L);
     }
 
-    private static final int NAV_W = 124;
+    private static final int NAV_W = 136;
 
     private void buildSidebar(int active) {
         // 侧栏按原厂：顶部直角，左下角保留约 16px 圆角，右侧 1px 暗分界线
@@ -888,6 +924,7 @@ final class DvrPage {
 
         String[] names = { "实时画面", "我的文件", "设置" };
         int itemH = 132;
+        int navCx = (10 + NAV_W - 1) / 2; // 位于阴影线右缘与右侧边线之间居中
         for (int i = 0; i < 3; i++) {
             final int idx = i;
             int yy = i * itemH;
@@ -897,11 +934,11 @@ final class DvrPage {
             int cy = yy + 48;
             if (sel) {
                 // 选中态：与原厂一致，直接用黑色线图标压在主题色选中块上，不加黑圆底
-                drawSidebarIcon(i, NAV_W / 2, cy, color(0, 0, 0), accent());
+                drawSidebarIcon(i, navCx, cy, color(0, 0, 0), accent());
             } else {
-                drawSidebarIcon(i, NAV_W / 2, cy, fg(), railBg());
+                drawSidebarIcon(i, navCx, cy, fg(), railBg());
             }
-            label("Nav" + i, names[i], 4, yy + 78, NAV_W - 8, 28, 20,
+            label("Nav" + i, names[i], 10, yy + 78, NAV_W - 1 - 10, 30, 22,
                     sel ? color(0, 0, 0) : fg(), 1, 1, sel ? FONT_BOLD : FONT);
             addClickable("NavHit" + i, "", 0, yy, NAV_W, itemH, 18, fg(), 1, () -> switchTab(idx));
         }
@@ -909,7 +946,7 @@ final class DvrPage {
         // 底部只保留经典电源关闭图标；整块底部栏都是触摸区域
         int exitH = 132, exitY = H - exitH;
         Color footFg = day ? color(44, 44, 48) : color(196, 196, 200);
-        drawPowerIcon(NAV_W / 2, exitY + 58, footFg, railBg());
+        drawPowerIcon(navCx, exitY + 58, footFg, railBg());
         addClickable("SideExitHit", "", 0, exitY, NAV_W, exitH, 18, fg(), 1, this::close);
     }
 
@@ -921,7 +958,7 @@ final class DvrPage {
     }
 
     private void buildHeader() {
-        int hx = 152, hy = 18;
+        int hx = NAV_W + 28, hy = 18;
         String title = tab == 0 ? "实时画面" : (tab == 1 ? "我的文件" : "设置");
         label("PageTitle", title, hx, hy, 520, 52, 34, fg(), 0, 1, FONT_BOLD);
         int ew = 106, eh = 48, ex = W - 36 - ew, ey = 20;
@@ -984,7 +1021,7 @@ final class DvrPage {
         Color toastFg = light();
         // 提示统一用浮层胶囊：其它页浮在右侧面板底部居中
         int pw = Math.min(520, W - 180 - 40);
-        int px = 152 + (W - 180 - pw) / 2;
+        int px = NAV_W + 28 + (W - 192 - pw) / 2;
         int py = (tab == 0 && !liveFullscreen) ? (H - 24 - 110) : (H - 24 - 54);
         addRR(px, py, pw, 40, 20, toastBg);
         label("Foot", actionMsg, px + 16, py, pw - 32, 40, 15, toastFg, 1);
@@ -1017,7 +1054,7 @@ final class DvrPage {
 
     // ---------- 实时画面 ----------
     private void buildLive() {
-        int X = 152, Y = 14, VW = W - 168, VH = H - 28;
+        int X = NAV_W + 28, Y = 14, VW = W - 180, VH = H - 28;
         Color sub = day ? color(86, 90, 98) : color(160, 172, 190);
         Color idleFg = day ? color(32, 32, 36) : light();
         addRR(X, Y, VW, VH, 0, screenBg());
@@ -1431,7 +1468,7 @@ final class DvrPage {
     private int perPage() { return 8; }
 
     private void buildFiles() {
-        int X = 152, Y = 14, VW = W - 168, VH = H - 28;
+        int X = NAV_W + 28, Y = 14, VW = W - 180, VH = H - 28;
         addCardBox(X, Y, VW, VH, 40);
         int px = X + 28, pw = VW - 56;
 
@@ -1744,7 +1781,7 @@ final class DvrPage {
         if (list.length == 0) { playerIndex = -1; return; }
         int idx = Math.min(playerIndex, list.length - 1);
         String name = list[idx];
-        int X = 152, Y = 24, VW = W - 180, VH = H - 48;
+        int X = NAV_W + 28, Y = 24, VW = W - 192, VH = H - 48;
         Color sub = color(170, 180, 196);
 
         int vx, vy, vw, vh;
@@ -1840,7 +1877,7 @@ final class DvrPage {
 
     // ---------- 设置 ----------
 private void buildSettings() {
-        int X = 152, Y = 14, VW = W - 168, VH = H - 28;
+        int X = NAV_W + 28, Y = 14, VW = W - 180, VH = H - 28;
         addCardBox(X, Y, VW, VH, 40);
         int pad = 24, gap = 16, statusH = 132;
         int colW = (VW - pad * 2 - gap) / 2;
@@ -1995,13 +2032,21 @@ private void buildChoicePopup() {
     // ====================== 形状层（与 VW HUB 同款粗条带圆角绘制） ======================
 
     private static final class Shape {
-        final int kind; // 0 = 圆角矩形, 1 = 圆
+        final int kind; // 0 = 圆角矩形, 1 = 圆, 2 = 电源图标, 3 = 软光晕位图
         final int x, y, w, h, r, cr, cg, cb;
+        final byte[] pixels;
+        final int pw, ph;
         Shape(int kind, int x, int y, int w, int h, int r, Color c) {
             this.kind = kind; this.x = x; this.y = y; this.w = w; this.h = h; this.r = r;
             this.cr = Math.max(0, Math.min(255, c.getDayColor().getRed()));
             this.cg = Math.max(0, Math.min(255, c.getDayColor().getGreen()));
             this.cb = Math.max(0, Math.min(255, c.getDayColor().getBlue()));
+            this.pixels = null; this.pw = 0; this.ph = 0;
+        }
+        Shape(int x, int y, int w, int h, int pw, int ph, byte[] pixels) {
+            this.kind = 3; this.x = x; this.y = y; this.w = w; this.h = h; this.r = 0;
+            this.cr = 0; this.cg = 0; this.cb = 0;
+            this.pw = pw; this.ph = ph; this.pixels = pixels;
         }
     }
 
@@ -2020,14 +2065,21 @@ private void buildChoicePopup() {
         private RectangleDrawable rect;
         private RoundRectCache roundCache;
         private DrawableManager lastManager;
+        private ImageDrawable glowImage;
+        private Shape glowShapeRef;
+        private static final java.util.concurrent.atomic.AtomicLong GLOW_IMAGE_ID =
+                new java.util.concurrent.atomic.AtomicLong(52_000_000L);
 
         ShapeLayerUI(List<Shape> shapes) { this(shapes, 0); }
         ShapeLayerUI(List<Shape> shapes, int fromIndex) { this.shapes = shapes; this.fromIndex = Math.max(0, fromIndex); }
         public void init() {}
         public void deInit() {
             try { if (rect != null) rect.dispose(); } catch (Throwable ignored) {}
+            try { if (glowImage != null) glowImage.dispose(); } catch (Throwable ignored) {}
             if (roundCache != null) roundCache.clear();
             rect = null;
+            glowImage = null;
+            glowShapeRef = null;
             roundCache = null;
         }
         public WidgetModel getWidget() { return widget; }
@@ -2051,8 +2103,27 @@ private void buildChoicePopup() {
             for (int si = fromIndex; si < shapes.size(); si++) {
                 Shape s = shapes.get(si);
                 try {
-                    Color4b col = new Color4b(s.cr, s.cg, s.cb, 255);
                     int x = ox + s.x, y = oy + s.y, sw = s.w, sh = s.h;
+                    if (s.kind == 3) {
+                        if (s.pixels == null || s.pw <= 0 || s.ph <= 0) continue;
+                        if (glowShapeRef != s || glowImage == null) {
+                            try { if (glowImage != null) glowImage.dispose(); } catch (Throwable ignored) {}
+                            glowImage = dm.createImageDrawable();
+                            if (glowImage == null) continue;
+                            BufferImage bi = new BufferImage(GLOW_IMAGE_ID.getAndIncrement(),
+                                    ByteBuffer.wrap(s.pixels), ImageFormat.COLOR_RGBA8, s.pw, s.ph);
+                            glowImage.setImage(bi);
+                            glowImage.setSourceX(0); glowImage.setSourceY(0);
+                            glowImage.setSourceWidth(s.pw); glowImage.setSourceHeight(s.ph);
+                            glowImage.setDestinationWidth(s.pw); glowImage.setDestinationHeight(s.ph);
+                            glowShapeRef = s;
+                        }
+                        glowImage.setDestinationX(x);
+                        glowImage.setDestinationY(y);
+                        glowImage.draw();
+                        continue;
+                    }
+                    Color4b col = new Color4b(s.cr, s.cg, s.cb, 255);
                     if (s.kind == 2) {
                         if (sw <= 0 || sh <= 0) continue;
                         if (roundCache == null) roundCache = new RoundRectCache();
