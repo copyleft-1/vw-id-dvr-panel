@@ -1,4 +1,4 @@
-package dvr29;
+package dvr30;
 
 import de.vw.mib.configuration.SkinInformationReceiver;
 import de.vw.mib.configuration.SkinInformationService;
@@ -119,7 +119,7 @@ final class DvrPage {
     }
 
     private void addActiveNavTile(int x, int y, int w, int h) {
-        // 选中块：面状主题色轻微渐变；左侧 10px 内阴影（内边缘清晰、向系统常驻区渐淡、上下小圆角）；下方柔和光晕（日夜都保留）
+        // 选中块：面状主题色轻微渐变；左侧 10px 内阴影（内边缘清晰、向系统常驻区渐淡）；下方中间柔光光晕（两侧内收）
         int rail = day ? 0xECEDEF : 0x0E0E0E;
         int top = blendHex(accentRgb, day ? 0xFFFFFF : 0xE8E8E8, day ? 0.12 : 0.10);
         int bottom = blendHex(accentRgb, 0x000000, day ? 0.10 : 0.08);
@@ -138,23 +138,41 @@ final class DvrPage {
                         colorHex(blendHex(leftCol, rightCol, vy)));
             }
         }
-        // 下方 20px 柔和光晕收尾（日/夜都恢复）
+        // 下方柔光光晕：只在中间大部分宽度出现，逐层内收形成小弧度，两侧留空（日/夜都恢复）
+        int glowLayers = 8, glowH = glowLayers * 2;
         int fadeBase = blendHex(bottom, 0x000000, 0.10);
-        for (int i = 0; i < 10; i++) {
-            double remain = 1.0 - i / 10.0;
-            double weight = (day ? 0.32 : 0.30) * remain * remain;
-            addRR(x, y + h + i * 2, Math.max(1, w - 1), 2, 0,
+        for (int i = 0; i < glowLayers; i++) {
+            double remain = 1.0 - i / (double) glowLayers;
+            double weight = (day ? 0.42 : 0.38) * remain * remain;
+            int inset = 4 + i * 2;
+            int gw = Math.max(20, w - inset * 2);
+            addRR(x + (w - gw) / 2, y + h + i * 2, gw, 2, 0,
                     colorHex(blendHex(rail, fadeBase, weight)));
         }
+        // 背景通高竖线穿过光晕区域时保持连续
+        addRailLineShadow(y + h, glowH);
         // 左侧内阴影：平直贴齐选中块左/上/下边缘，内边缘一条清晰暗线，向左朝系统常驻区渐淡
         int mid = blendHex(top, bottom, 0.5);
         double[] strength = day
-                ? new double[] { 0.12, 0.17, 0.22, 0.27, 0.32 }
+                ? new double[] { 0.12, 0.17, 0.22, 0.27, 0.31 }
                 : new double[] { 0.14, 0.19, 0.24, 0.29, 0.34 };
         for (int i = 0; i < 5; i++) {
             int bw = 10 - i * 2;
             int c = blendHex(mid, 0x000000, strength[4 - i]);
             addRR(x, y, bw, h, 0, colorHex(c));
+        }
+    }
+
+    /** 整个左侧标签栏通高的内凹分割线：线在常驻区边缘向右约 10px，阴影从线向左朝常驻区渐淡。 */
+    private void addRailLineShadow(int sy, int sh) {
+        int rail = day ? 0xECEDEF : 0x0E0E0E;
+        double[] strength = day
+                ? new double[] { 0.02, 0.04, 0.06, 0.08, 0.11 }
+                : new double[] { 0.04, 0.07, 0.10, 0.13, 0.17 };
+        for (int i = 0; i < 5; i++) {
+            int bw = 10 - i * 2;
+            int c = blendHex(rail, 0x000000, strength[4 - i]);
+            addRR(0, sy, bw, sh, 0, colorHex(c));
         }
     }
 
@@ -866,6 +884,7 @@ final class DvrPage {
         addRR(0, 0, 16, H - 16, 0, railBg());
         addCircle(16, H - 16, 16, railBg());
         addRR(NAV_W - 1, 0, 1, H, 0, day ? color(212, 213, 216) : railEdge());
+        addRailLineShadow(0, H);
 
         String[] names = { "实时画面", "我的文件", "设置" };
         int itemH = 132;
