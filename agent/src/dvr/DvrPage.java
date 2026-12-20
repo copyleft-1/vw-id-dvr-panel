@@ -2066,8 +2066,7 @@ private void buildChoicePopup() {
         private RectangleDrawable rect;
         private RoundRectCache roundCache;
         private DrawableManager lastManager;
-        private ImageDrawable glowImage;
-        private Shape glowShapeRef;
+        private java.util.IdentityHashMap<Shape, ImageDrawable> bitmaps;
         private static final java.util.concurrent.atomic.AtomicLong GLOW_IMAGE_ID =
                 new java.util.concurrent.atomic.AtomicLong(52_000_000L);
 
@@ -2076,11 +2075,15 @@ private void buildChoicePopup() {
         public void init() {}
         public void deInit() {
             try { if (rect != null) rect.dispose(); } catch (Throwable ignored) {}
-            try { if (glowImage != null) glowImage.dispose(); } catch (Throwable ignored) {}
+            if (bitmaps != null) {
+                for (ImageDrawable img : bitmaps.values()) {
+                    try { if (img != null) img.dispose(); } catch (Throwable ignored) {}
+                }
+                bitmaps.clear();
+                bitmaps = null;
+            }
             if (roundCache != null) roundCache.clear();
             rect = null;
-            glowImage = null;
-            glowShapeRef = null;
             roundCache = null;
         }
         public WidgetModel getWidget() { return widget; }
@@ -2107,21 +2110,22 @@ private void buildChoicePopup() {
                     int x = ox + s.x, y = oy + s.y, sw = s.w, sh = s.h;
                     if (s.kind == 3) {
                         if (s.pixels == null || s.pw <= 0 || s.ph <= 0) continue;
-                        if (glowShapeRef != s || glowImage == null) {
-                            try { if (glowImage != null) glowImage.dispose(); } catch (Throwable ignored) {}
-                            glowImage = dm.createImageDrawable();
-                            if (glowImage == null) continue;
+                        if (bitmaps == null) bitmaps = new java.util.IdentityHashMap<Shape, ImageDrawable>();
+                        ImageDrawable img = bitmaps.get(s);
+                        if (img == null) {
+                            img = dm.createImageDrawable();
+                            if (img == null) continue;
                             BufferImage bi = new BufferImage(GLOW_IMAGE_ID.getAndIncrement(),
                                     ByteBuffer.wrap(s.pixels), ImageFormat.COLOR_RGBA8, s.pw, s.ph);
-                            glowImage.setImage(bi);
-                            glowImage.setSourceX(0); glowImage.setSourceY(0);
-                            glowImage.setSourceWidth(s.pw); glowImage.setSourceHeight(s.ph);
-                            glowImage.setDestinationWidth(s.pw); glowImage.setDestinationHeight(s.ph);
-                            glowShapeRef = s;
+                            img.setImage(bi);
+                            img.setSourceX(0); img.setSourceY(0);
+                            img.setSourceWidth(s.pw); img.setSourceHeight(s.ph);
+                            img.setDestinationWidth(s.pw); img.setDestinationHeight(s.ph);
+                            bitmaps.put(s, img);
                         }
-                        glowImage.setDestinationX(x);
-                        glowImage.setDestinationY(y);
-                        glowImage.draw();
+                        img.setDestinationX(x);
+                        img.setDestinationY(y);
+                        img.draw();
                         continue;
                     }
                     Color4b col = new Color4b(s.cr, s.cg, s.cb, 255);
