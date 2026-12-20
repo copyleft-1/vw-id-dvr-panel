@@ -74,10 +74,10 @@ final class DvrPage {
 
     // 日间 / 夜间两套配色（直接对齐虚拟机原厂 HMI 实测色，主题强调色跟随氛围灯）
     private boolean day;
-    private Color bg() { return day ? color(226, 227, 229) : color(0, 0, 0); }
-    private Color card() { return day ? color(247, 247, 248) : color(21, 21, 21); }
-    private Color tile() { return day ? color(230, 231, 234) : color(30, 30, 30); }
-    private Color tileHi() { return day ? color(216, 218, 222) : color(40, 40, 40); }
+    private Color bg() { return day ? color(229, 230, 233) : color(0, 0, 0); }
+    private Color card() { return day ? color(250, 250, 251) : color(18, 18, 18); }
+    private Color tile() { return day ? color(238, 240, 242) : color(42, 42, 42); }
+    private Color tileHi() { return day ? color(226, 228, 232) : color(52, 52, 52); }
     private Color divider() { return day ? color(205, 207, 211) : color(32, 32, 32); }
     private Color screenBg() { return day ? color(222, 224, 226) : color(10, 10, 10); }
     private Color tileSubtle() { return day ? color(236, 237, 239) : color(26, 26, 26); }
@@ -212,12 +212,11 @@ final class DvrPage {
         addRoundedShadowBitmap(0, sy, RAIL_SHADOW_W, sh, maxA, full, full);
     }
     private void addCardBox(int x, int y, int w, int h, int r) {
-        if (day) addRR(x - 1, y - 1, w + 2, h + 2, r + 1, color(199, 201, 205));
+        // 原厂设计语汇：纯色面与留白分层，不用描边切割卡片
         addRR(x, y, w, h, r, card());
     }
 
     private void addTileBox(int x, int y, int w, int h, int r) {
-        if (day) addRR(x - 1, y - 1, w + 2, h + 2, r + 1, color(193, 196, 201));
         addRR(x, y, w, h, r, tile());
     }
 
@@ -1470,7 +1469,7 @@ final class DvrPage {
 
     private void buildFiles() {
         int X = NAV_W + 28, Y = 14, VW = W - 180, VH = H - 28;
-        addCardBox(X, Y, VW, VH, 40);
+        addCardBox(X, Y, VW, VH, 20);
         int px = X + 28, pw = VW - 56;
 
         // 第一行：分类 + 排序（点击可切换最新/最早）
@@ -1526,7 +1525,7 @@ final class DvrPage {
             int x = px + c * (cardW + gap);
             int y = listTop + r * (cardH + gap);
             final int cardIndex = i;
-            addTileBox(x, y, cardW, cardH, 22);
+            addTileBox(x, y, cardW, cardH, 16);
             String up = name.toUpperCase(Locale.US);
             String tag = up.endsWith(".JPG") ? "照片" : (category == 1 ? "紧急录像" : "▶ 录像");
             label("CardTag" + i, tag, x + 20, y + 16, cardW - 40, 26, 16, muted2(), 0);
@@ -1879,19 +1878,17 @@ final class DvrPage {
     // ---------- 设置 ----------
 private void buildSettings() {
         int X = NAV_W + 28, Y = 14, VW = W - 180, VH = H - 28;
-        addCardBox(X, Y, VW, VH, 40);
+        addCardBox(X, Y, VW, VH, 20);
         int pad = 24, gap = 16, statusH = 132;
         int colW = (VW - pad * 2 - gap) / 2;
         int colTop = Y + pad;
         int colH = VH - pad * 2 - statusH - gap;
         int lx = X + pad, rx = lx + colW + gap;
 
-        addTileBox(lx, colTop, colW, colH, 26);
-        addTileBox(rx, colTop, colW, colH, 26);
-        label("SetLeftHead", "录像设置", lx + 26, colTop + 12, colW - 52, 36, 22, muted2(), 0, 1, FONT_BOLD);
-        label("SetRightHead", "辅助设置", rx + 26, colTop + 12, colW - 52, 36, 22, muted2(), 0, 1, FONT_BOLD);
-        addRR(lx + 26, colTop + 52, colW - 52, 2, 0, divider());
-        addRR(rx + 26, colTop + 52, colW - 52, 2, 0, divider());
+        addTileBox(lx, colTop, colW, colH, 16);
+        addTileBox(rx, colTop, colW, colH, 16);
+        label("SetLeftHead", "录像设置", lx + 26, colTop + 14, colW - 52, 36, 22, muted2(), 0, 1, FONT_BOLD);
+        label("SetRightHead", "辅助设置", rx + 26, colTop + 14, colW - 52, 36, 22, muted2(), 0, 1, FONT_BOLD);
 
         // 设置项来自适配器 schema；日间模式是 HMI 页面本地主题开关，不属于记录仪设置。
         final List<DvrAdapter.SettingItem> items = new ArrayList<DvrAdapter.SettingItem>(settings.items);
@@ -1917,17 +1914,17 @@ private void buildSettings() {
         addCircle(rx + colW - 26 - 88, statusY + rowH / 2, 5, connected ? green() : muted2());
         label("SetInfoV", connected ? "正常" : "未连接", rx + colW - 26 - 76, statusY, 76, rowH, 22, muted(), 0);
 
-        // 底部存储卡信息条
+        // 底部存储卡信息条：标题与已用空间拉开层级，避免贴得过近
         int sy = Y + VH - pad - statusH;
-        addTileBox(X + pad, sy, VW - pad * 2, statusH, 26);
-        label("InfoHead", "存储卡", X + pad + 26, sy + 8, 200, 24, 20, muted2(), 0, 1, FONT_BOLD);
+        addTileBox(X + pad, sy, VW - pad * 2, statusH, 16);
+        label("InfoHead", "存储卡", X + pad + 26, sy + 16, 200, 24, 20, muted2(), 0, 1, FONT_BOLD);
         boolean hasStore = connected && sdCapacityKb > 0;
         label("Info1", hasStore ? "已用 " + storageSummary() : (connected ? "未检测到存储卡" : "未连接记录仪"),
-                X + pad + 26, sy + 40, 560, 36, 28, hasStore ? fg() : muted2(), 0, 1, FONT_BOLD);
+                X + pad + 26, sy + 52, 560, 38, 28, hasStore ? fg() : muted2(), 0, 1, FONT_BOLD);
         label("Info3", "软件版本 0.5.8 · 记录仪固件 " + (deviceVersion.isEmpty() ? "—" : deviceVersion),
-                X + pad + 26, sy + 92, 620, 26, 19, muted2(), 0);
+                X + pad + 26, sy + 100, 620, 24, 18, muted2(), 0);
         String dev = deviceModel == null || deviceModel.isEmpty() ? "" : " · 设备 " + deviceModel;
-        label("Info4", "录像分辨率 " + resolution + dev, X + pad + VW - pad * 2 - 500, sy + 92, 474, 26, 19, muted2(), 2);
+        label("Info4", "录像分辨率 " + resolution + dev, X + pad + VW - pad * 2 - 500, sy + 100, 474, 24, 18, muted2(), 2);
     }
 
     private void drawSettingRow(final DvrAdapter.SettingItem item, String id, int cx, int ry, int cardW, int rowH) {
