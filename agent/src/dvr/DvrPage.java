@@ -123,9 +123,12 @@ final class DvrPage {
     }
 
     private static int capInset(int col) {
-        double cx = col + 0.5;
-        double d = cx - 5.0;
-        return (int) Math.round(5.0 - Math.sqrt(Math.max(0.0, 25.0 - d * d)));
+        // 圆角加在阴影区右侧那条清晰暗线的上/下端；左侧仍平直延伸
+        double d = 10.0 - (col + 0.5);
+        double r = 5.0;
+        if (d >= r) return 0;
+        double x = r - d;
+        return (int) Math.round(r - Math.sqrt(Math.max(0.0, r * r - x * x)));
     }
 
     private void addActiveNavTile(int x, int y, int w, int h) {
@@ -156,14 +159,12 @@ final class DvrPage {
         byte[] px = new byte[w * glowH * 4];
         for (int yy = 0; yy < glowH; yy++) {
             double ty = yy / (double) glowH;
-            double hw = (w / 2.0 - 4.0) - ty * 8.0;
             double ay = Math.pow(1.0 - ty, 1.55);
             for (int xx = 0; xx < w; xx++) {
-                double dx = xx - (w - 1) / 2.0;
-                double u = (hw - Math.abs(dx)) / 12.0;
-                if (u <= 0) continue;
-                if (u > 1) u = 1;
-                double ax = u * u * (3.0 - 2.0 * u);
+                double dx = Math.abs(xx - (w - 1) / 2.0) / (w / 2.0);
+                if (dx > 1.0) dx = 1.0;
+                // 从色块左右边缘的弱光晕平滑增强到中间，整幅宽度都有漫反射，不留空白带
+                double ax = 0.10 + 0.90 * (1.0 - dx * dx);
                 int a = (int) Math.round(255.0 * maxA * ax * ay);
                 if (a <= 0) continue;
                 int p = (yy * w + xx) * 4;
