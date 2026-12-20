@@ -1,4 +1,4 @@
-package dvr;
+package dvr21;
 
 import de.vw.mib.configuration.SkinInformationReceiver;
 import de.vw.mib.configuration.SkinInformationService;

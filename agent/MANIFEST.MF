@@ -1,5 +1,3 @@
 Manifest-Version: 1.0
-Premain-Class: dvr.DvrPremain
-Agent-Class: dvr.DvrAgent
-Can-Redefine-Classes: false
-Can-Retransform-Classes: false
+Premain-Class: dvr21.DvrPremain
+Agent-Class: dvr21.DvrAgent
