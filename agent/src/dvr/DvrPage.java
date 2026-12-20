@@ -1,4 +1,4 @@
-package dvr27;
+package dvr28;
 
 import de.vw.mib.configuration.SkinInformationReceiver;
 import de.vw.mib.configuration.SkinInformationService;
@@ -119,7 +119,8 @@ final class DvrPage {
     }
 
     private void addActiveNavTile(int x, int y, int w, int h) {
-        // 选中块按原厂：整块是干净的面状主题色轻微渐变，不再叠加左侧暗带和下方光晕
+        // 选中块：面状主题色轻微渐变；左侧 10px 内阴影（内边缘清晰、向系统常驻区渐淡、上下小圆角）；下方柔和光晕（日夜都保留）
+        int rail = day ? 0xECEDEF : 0x0E0E0E;
         int top = blendHex(accentRgb, day ? 0xFFFFFF : 0xE8E8E8, day ? 0.12 : 0.10);
         int bottom = blendHex(accentRgb, 0x000000, day ? 0.10 : 0.08);
         int cols = 8, rows = 8;
@@ -137,6 +138,24 @@ final class DvrPage {
                         colorHex(blendHex(leftCol, rightCol, vy)));
             }
         }
+        // 下方 20px 柔和光晕收尾（日/夜都恢复）
+        int fadeBase = blendHex(bottom, 0x000000, 0.10);
+        for (int i = 0; i < 10; i++) {
+            double remain = 1.0 - i / 10.0;
+            double weight = (day ? 0.32 : 0.30) * remain * remain;
+            addRR(x, y + h + i * 2, Math.max(1, w - 1), 2, 0,
+                    colorHex(blendHex(rail, fadeBase, weight)));
+        }
+        // 左侧内阴影：从内边缘一条清晰暗线开始，向左朝系统常驻区渐淡；上下小圆角收口
+        int mid = blendHex(top, bottom, 0.5);
+        double[] strength = day
+                ? new double[] { 0.12, 0.19, 0.26, 0.33, 0.40 }
+                : new double[] { 0.14, 0.21, 0.28, 0.35, 0.43 };
+        for (int i = 0; i < 5; i++) {
+            int bw = 10 - i * 2;
+            int c = blendHex(mid, 0x000000, strength[4 - i]);
+            addRR(x, y + 1, bw, h - 2, Math.min(4, Math.max(1, bw / 2)), colorHex(c));
+        }
     }
 
     private void addCardBox(int x, int y, int w, int h, int r) {
@@ -149,21 +168,6 @@ final class DvrPage {
         addRR(x, y, w, h, r, tile());
     }
 
-    private void addRailShadow() {
-        if (!day) return;
-        // 原厂日间：贴系统常驻栏一侧的轻阴影，窄而柔，上下用小圆角自然收口
-        int base = 0xECEDEF;
-        int layers = 6, w = 12;
-        for (int i = 0; i < layers; i++) {
-            int wi = w - i * 2;
-            int inset = i * 2;
-            double t = layers <= 1 ? 0 : i / (double) (layers - 1);
-            double alpha = 0.02 + 0.095 * t;
-            addRR(0, inset, Math.max(2, wi), H - inset * 2,
-                    Math.min(6, Math.max(1, wi / 2)),
-                    colorHex(blendHex(base, 0x000000, alpha)));
-        }
-    }
     private Color accentFg() {
         double lum = 0.299 * ((accentRgb >> 16) & 255) + 0.587 * ((accentRgb >> 8) & 255) + 0.114 * (accentRgb & 255);
         return lum > 150 ? color(16, 16, 16) : color(250, 250, 250);
@@ -862,7 +866,6 @@ final class DvrPage {
         addRR(0, 0, 16, H - 16, 0, railBg());
         addCircle(16, H - 16, 16, railBg());
         addRR(NAV_W - 1, 0, 1, H, 0, day ? color(212, 213, 216) : railEdge());
-        addRailShadow();
 
         String[] names = { "实时画面", "我的文件", "设置" };
         int itemH = 132;
