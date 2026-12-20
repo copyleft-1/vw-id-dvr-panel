@@ -1,4 +1,4 @@
-package dvr23;
+package dvr24;
 
 import de.vw.mib.configuration.SkinInformationReceiver;
 import de.vw.mib.configuration.SkinInformationService;
@@ -959,7 +959,7 @@ final class DvrPage {
 
     private void drawTabPill(String id, String caption, int x, int y, int w, int h, boolean sel, Runnable action) {
         addRR(x, y, w, h, h / 2, sel ? accent() : tile());
-        addClickable(id, caption, x, y, w, h, 18, sel ? accentFg() : muted(), 1, action, sel ? FONT_BOLD : FONT);
+        addClickable(id, caption, x, y, w, h, 20, sel ? accentFg() : muted(), 1, action, sel ? FONT_BOLD : FONT);
     }
 
     private void buildFooter() {
@@ -1014,17 +1014,17 @@ final class DvrPage {
             recTimeLabel = label("RecTime", rec, X + 66, Y + 22, 138, 44, 18, light(), 0, 1, FONT_BOLD);
         }
 
-        // 右上角：只保留全屏；断开放到左上角 REC 下方，避免和全屏挨太近误触
+        // 右上角保留全屏放到右下大按钮，左边 REC 下方放大“断开”，避免误触也更好点
         if (connected) {
-            int fsW = 112, fsH = 44, fsX = X + VW - 24 - fsW, fsY = Y + 22;
-            addRR(fsX, fsY, fsW, fsH, 22, accent());
-            addClickable("LiveFullscreen", "全屏", fsX, fsY, fsW, fsH, 18, accentFg(), 1, () -> {
+            int fsW = 150, fsH = 54, fsX = X + VW - 24 - fsW, fsY = Y + VH - 24 - fsH;
+            addRR(fsX, fsY, fsW, fsH, 27, accent());
+            addClickable("LiveFullscreen", "全屏", fsX, fsY, fsW, fsH, 20, accentFg(), 1, () -> {
                 liveFullscreen = true;
                 rebuild();
             }, FONT_BOLD);
-            int dsW = 112, dsH = 40, dsX = X + 24, dsY = Y + 78;
-            addRR(dsX, dsY, dsW, dsH, 20, overlayBg());
-            addClickable("LiveDisconnect", "断开", dsX, dsY, dsW, dsH, 17, light(), 1, this::stopPreview, FONT_BOLD);
+            int dsW = 140, dsH = 48, dsX = X + 24, dsY = Y + 78;
+            addRR(dsX, dsY, dsW, dsH, 24, overlayBg());
+            addClickable("LiveDisconnect", "断开", dsX, dsY, dsW, dsH, 20, light(), 1, this::stopPreview, FONT_BOLD);
         }
 
         // 中央状态区：未连接 / 连接中+取消 / 失败+重新连接 都集中在这里分行显示
@@ -1418,7 +1418,7 @@ final class DvrPage {
 
         // 第一行：分类 + 排序（点击可切换最新/最早）
         String[] names = {"普通录像", "紧急录像", "照片"};
-        int catW = 118, catH = 46, catGap = 10, catY = Y + 26;
+        int catW = 140, catH = 52, catGap = 10, catY = Y + 24;
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
             drawTabPill("Cat" + i, names[i], px + i * (catW + catGap), catY, catW, catH, i == category, () -> {
@@ -1427,29 +1427,29 @@ final class DvrPage {
                 rebuild();
             });
         }
-        int sortW = 118;
+        int sortW = 132;
         int sortX = X + VW - 28 - sortW;
-        addRR(sortX, catY, sortW, catH, 23, tile());
-        addClickable("Sort", sortNewest ? "最新 ↓" : "最早 ↑", sortX, catY, sortW, catH, 18, accent(), 1, () -> {
+        addRR(sortX, catY, sortW, catH, catH / 2, tile());
+        addClickable("Sort", sortNewest ? "最新 ↓" : "最早 ↑", sortX, catY, sortW, catH, 20, accent(), 1, () -> {
             sortNewest = !sortNewest;
             page = 0;
             rebuild();
         });
 
         // 第二行：文件数量 + 翻页
-        int y2 = Y + 84, h2 = 40;
+        int y2 = Y + 86, h2 = 44;
         String[] list = currentList();
         int pages = Math.max(1, (list.length + perPage() - 1) / perPage());
-        int nextW = 96;
+        int nextW = 112;
         int nextX = X + VW - 28 - nextW;
         int prevX = nextX - 84 - nextW;
-        addRR(prevX, y2, nextW, h2, 20, tile());
-        addClickable("Prev", "上一页", prevX, y2, nextW, h2, 17, page > 0 ? fg() : muted2(), 1, () -> {
+        addRR(prevX, y2, nextW, h2, h2 / 2, tile());
+        addClickable("Prev", "上一页", prevX, y2, nextW, h2, 19, page > 0 ? fg() : muted2(), 1, () -> {
             if (page > 0) { page--; rebuild(); }
         });
-        label("PageLabel", (page + 1) + " / " + pages, prevX + nextW, y2, 84, h2, 17, muted(), 1);
-        addRR(nextX, y2, nextW, h2, 20, tile());
-        addClickable("Next", "下一页", nextX, y2, nextW, h2, 17, page < pages - 1 ? fg() : muted2(), 1, () -> {
+        label("PageLabel", (page + 1) + " / " + pages, prevX + nextW, y2, 84, h2, 19, muted(), 1);
+        addRR(nextX, y2, nextW, h2, h2 / 2, tile());
+        addClickable("Next", "下一页", nextX, y2, nextW, h2, 19, page < pages - 1 ? fg() : muted2(), 1, () -> {
             if (page < pages - 1) { page++; rebuild(); }
         });
 
@@ -1457,7 +1457,7 @@ final class DvrPage {
         final int base = start;
         int end = Math.min(list.length, start + perPage());
         int count = Math.max(0, end - start);
-        label("CountLabel", "共 " + list.length + " 个文件", px, y2, 320, h2, 17, muted2(), 0);
+        label("CountLabel", "共 " + list.length + " 个文件", px, y2, 320, h2, 19, muted2(), 0);
 
         int listTop = Y + 136;
         int cols = 4, rows = 2, gap = 14;
@@ -1823,7 +1823,7 @@ final class DvrPage {
 private void buildSettings() {
         int X = 152, Y = 14, VW = W - 168, VH = H - 28;
         addRR(X, Y, VW, VH, 40, card());
-        int pad = 24, gap = 16, statusH = 100;
+        int pad = 24, gap = 16, statusH = 132;
         int colW = (VW - pad * 2 - gap) / 2;
         int colTop = Y + pad;
         int colH = VH - pad * 2 - statusH - gap;
@@ -1863,14 +1863,14 @@ private void buildSettings() {
         // 底部存储卡信息条
         int sy = Y + VH - pad - statusH;
         addRR(X + pad, sy, VW - pad * 2, statusH, 26, tile());
-        label("InfoHead", "存储卡", X + pad + 26, sy + 10, 200, 26, 19, muted2(), 0, 1, FONT_BOLD);
+        label("InfoHead", "存储卡", X + pad + 26, sy + 12, 200, 28, 20, muted2(), 0, 1, FONT_BOLD);
         boolean hasStore = connected && sdCapacityKb > 0;
         label("Info1", hasStore ? "已用 " + storageSummary() : (connected ? "未检测到存储卡" : "未连接记录仪"),
-                X + pad + 26, sy + 34, 560, 34, 27, hasStore ? fg() : muted2(), 0, 1, FONT_BOLD);
+                X + pad + 26, sy + 40, 560, 38, 28, hasStore ? fg() : muted2(), 0, 1, FONT_BOLD);
         label("Info3", "软件版本 0.5.8 · 记录仪固件 " + (deviceVersion.isEmpty() ? "—" : deviceVersion),
-                X + pad + 26, sy + 68, 620, 24, 18, muted2(), 0);
+                X + pad + 26, sy + 90, 620, 26, 19, muted2(), 0);
         String dev = deviceModel == null || deviceModel.isEmpty() ? "" : " · 设备 " + deviceModel;
-        label("Info4", "录像分辨率 " + resolution + dev, X + pad + VW - pad * 2 - 500, sy + 68, 474, 24, 18, muted2(), 2);
+        label("Info4", "录像分辨率 " + resolution + dev, X + pad + VW - pad * 2 - 500, sy + 90, 474, 26, 19, muted2(), 2);
     }
 
     private void drawSettingRow(final DvrAdapter.SettingItem item, String id, int cx, int ry, int cardW, int rowH) {
