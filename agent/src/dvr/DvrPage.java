@@ -1,4 +1,4 @@
-package dvr25;
+package dvr26;
 
 import de.vw.mib.configuration.SkinInformationReceiver;
 import de.vw.mib.configuration.SkinInformationService;
@@ -869,13 +869,8 @@ final class DvrPage {
         addRR(16, 0, NAV_W - 16, H, 0, railBg());
         addRR(0, 0, 16, H - 16, 0, railBg());
         addCircle(16, H - 16, 16, railBg());
-        addRR(NAV_W - 1, 0, 1, H, 0, day ? color(206, 206, 206) : railEdge());
-        if (day) {
-            // 原厂日间靠菜单栏边缘的柔和阴影分割，而不是整栏压深
-            addRR(NAV_W, 0, 1, H, 0, color(223, 223, 223));
-            addRR(NAV_W + 1, 0, 2, H, 0, color(228, 228, 228));
-            addRR(NAV_W + 3, 0, 3, H, 0, color(232, 232, 232));
-        }
+        addRR(NAV_W - 1, 0, 1, H, 0, day ? color(236, 236, 236) : railEdge());
+        addRailLeftShadow();
 
         String[] names = { "实时画面", "我的文件", "设置" };
         int itemH = 132;
@@ -902,6 +897,18 @@ final class DvrPage {
         Color footFg = day ? color(44, 44, 48) : color(196, 196, 200);
         drawPowerIcon(NAV_W / 2, exitY + 58, footFg, railBg());
         addClickable("SideExitHit", "", 0, exitY, NAV_W, exitH, 18, fg(), 1, this::close);
+    }
+
+    private void addRailLeftShadow() {
+        if (!day) return;
+        // 原厂日间：系统常驻栏右侧向本应用最左缘投下柔和阴影，向右渐隐（x=0 最暗）
+        int w = 14, cols = 8;
+        for (int i = 0; i < cols; i++) {
+            int x0 = w * i / cols, x1 = w * (i + 1) / cols;
+            double t = i / (double) (cols - 1);
+            int c = blendHex(0xECECEC, 0x000000, 0.20 - 0.17 * t);
+            addRR(x0, 0, Math.max(1, x1 - x0), H, 0, colorHex(c));
+        }
     }
 
     /** 经典电源关闭图标：圆环顶部留口 + 中间竖杠，单张透明位图一次绘制。 */

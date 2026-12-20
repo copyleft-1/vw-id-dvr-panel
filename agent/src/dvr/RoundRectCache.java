@@ -1,4 +1,4 @@
-package dvr25;
+package dvr26;
 
 import de.vw.mib.graphics.drawable.DrawableManager;
 import de.vw.mib.graphics.drawable.image.ImageDrawable;
