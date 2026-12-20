@@ -99,7 +99,7 @@ final class DvrPage {
     private SkinInformationReceiver themeReceiver;
 
     private Color accent() { return color((accentRgb >> 16) & 255, (accentRgb >> 8) & 255, accentRgb & 255); }
-    private Color railBg() { return day ? color(236, 237, 239) : color(14, 14, 14); }
+    private Color railBg() { return day ? color(246, 247, 248) : color(18, 18, 18); }
     private Color accentSoft() { return colorHex(blendHex(accentRgb, day ? 0xEAEAEC : 0x0E0E0E, 0.82)); }
     private Color railEdge() { return day ? color(200, 201, 204) : color(8, 8, 8); }
     private Color railHighlight() { return day ? color(246, 246, 248) : color(20, 20, 20); }
@@ -122,13 +122,14 @@ final class DvrPage {
         return n <= 1 ? b : a + (b - a) * i / (double) (n - 1);
     }
 
-    private static final int RAIL_CURVE_R = 8;
+    private static final int RAIL_CURVE_R = 16;
     private static final int RAIL_LINE_X = 10;
-    private static final int RAIL_SHADOW_W = 24;
+    private static final int RAIL_SHADOW_FADE = 24;
+    private static final int RAIL_SHADOW_W = RAIL_LINE_X + RAIL_CURVE_R + 2;
 
     /**
-     * 左侧内阴影位图：阴影右边界是一条圆角边线的左缘（基线 x=10，上下端以 R=8 向右收圆）。
-     * 阴影从边线向左平滑变淡；选中块伸到 x=0，顶/底贴页边时同样跟随圆角。
+     * 左侧内阴影位图：阴影右边界是栏体左边线的左缘（基线 x=10，上下端以 R=16 向右收圆）。
+     * 阴影以 24px 宽度从边线向左平滑变淡；选中块伸到 x=0，阴影沿着圆角弧度同步转弯。
      */
     private void addRoundedShadowBitmap(int x, int y, int w, int h, double maxA,
                                         boolean roundTop, boolean roundBottom) {
@@ -137,31 +138,21 @@ final class DvrPage {
         for (int yy = 0; yy < h; yy++) {
             double xb = RAIL_LINE_X;
             if (roundTop && yy < RAIL_CURVE_R) {
-                double t = RAIL_CURVE_R - yy;
+                double t = RAIL_CURVE_R - (yy + 0.5);
                 xb = RAIL_LINE_X + RAIL_CURVE_R
                         - Math.sqrt(Math.max(0.0, RAIL_CURVE_R * RAIL_CURVE_R - t * t));
-            } else if (roundBottom && yy > h - RAIL_CURVE_R) {
-                double t = yy - (h - RAIL_CURVE_R);
+            } else if (roundBottom && yy >= h - RAIL_CURVE_R) {
+                double t = (yy + 0.5) - (h - RAIL_CURVE_R);
                 xb = RAIL_LINE_X + RAIL_CURVE_R
                         - Math.sqrt(Math.max(0.0, RAIL_CURVE_R * RAIL_CURVE_R - t * t));
             }
-            int absY = y + yy;
             for (int xx = 0; xx < w; xx++) {
                 double cx = xx + 0.5;
-                if (cx > xb + 0.5) break;
-                int absX = x + xx;
-                if (absX < 16 && absY > H - 16) {
-                    double dx = 16.0 - absX;
-                    double dy = absY - (H - 16.0);
-                    if (dx * dx + dy * dy > 256.0) continue;
-                }
-                double u = Math.min(1.0, cx / xb);
-                double strength = maxA * (0.15 + 0.85 * u);
-                if (xb - cx <= 1.3) strength *= 1.16;
-                if (cx > xb - 0.5) {
-                    double cov = Math.max(0.0, Math.min(1.0, xb + 0.5 - cx));
-                    strength *= cov;
-                }
+                double d = xb - cx;
+                if (d <= 0.0 || d > RAIL_SHADOW_FADE) continue;
+                double u = 1.0 - d / RAIL_SHADOW_FADE;
+                double strength = maxA * (0.12 + 0.88 * u);
+                if (d < 1.3) strength *= 1.10;
                 int a = (int) Math.round(255.0 * Math.max(0.0, Math.min(0.94, strength)));
                 if (a <= 0) continue;
                 int p = (yy * w + xx) * 4;
@@ -171,8 +162,7 @@ final class DvrPage {
         shapes.add(new Shape(x, y, w, h, w, h, px));
     }
     private void addActiveNavTile(int x, int y, int w, int h) {
-        // 选中块：面状主题色轻微渐变；左侧 10px 内阴影；下方柔和漫反射光晕（位图渐隐，两侧柔边内收）
-        int rail = day ? 0xECEDEF : 0x0E0E0E;
+        // 选中块：面状主题色轻微渐变；左侧 24px 渐淡内阴影；下方弧形漫反射光晕（中间实、两侧弱且平滑收拢）
         int top = blendHex(accentRgb, day ? 0xFFFFFF : 0xE8E8E8, day ? 0.12 : 0.10);
         int bottom = blendHex(accentRgb, 0x000000, day ? 0.10 : 0.08);
         int cols = 8, rows = 8;
@@ -190,20 +180,18 @@ final class DvrPage {
                         colorHex(blendHex(leftCol, rightCol, vy)));
             }
         }
-        // 下方柔光光晕：逐像素平滑衰减，中间实、左右柔边并随向下内收，避免生硬阶梯
-        int glowH = 24;
-        int fadeBase = blendHex(bottom, 0x000000, 0.10);
-        int fr = (fadeBase >> 16) & 255, fg = (fadeBase >> 8) & 255, fb = fadeBase & 255;
-        double maxA = day ? 0.34 : 0.32;
+        // 下方柔光光晕：锥形漫反射，中间最强、两侧平滑衰减到 0，随向下距离自然内收成弧形，不留生硬切边
+        int glowH = 26;
+        int fr = (bottom >> 16) & 255, fg = (bottom >> 8) & 255, fb = bottom & 255;
+        double maxA = day ? 0.42 : 0.44;
         byte[] px = new byte[w * glowH * 4];
         for (int yy = 0; yy < glowH; yy++) {
-            double ty = yy / (double) glowH;
-            double ay = Math.pow(1.0 - ty, 1.55);
+            double ty = (yy + 0.5) / glowH;
+            double ay = Math.pow(1.0 - ty, 1.65);
             for (int xx = 0; xx < w; xx++) {
                 double dx = Math.abs(xx - (w - 1) / 2.0) / (w / 2.0);
-                if (dx > 1.0) dx = 1.0;
-                // 从色块左右边缘的弱光晕平滑增强到中间，整幅宽度都有漫反射，不留空白带
-                double ax = 0.10 + 0.90 * (1.0 - dx * dx);
+                if (dx >= 1.0) continue;
+                double ax = Math.pow(1.0 - dx * dx, 1.35);
                 int a = (int) Math.round(255.0 * maxA * ax * ay);
                 if (a <= 0) continue;
                 int p = (yy * w + xx) * 4;
@@ -213,12 +201,11 @@ final class DvrPage {
         shapes.add(new Shape(x, y + h, w, glowH, w, glowH, px));
         // 背景通高竖线穿过光晕区域时保持连续
         addRailLineShadow(y + h, glowH);
-        // 左侧内阴影：阴影右边界带圆角，宽度随弧度变化，阴影同步形成小弧度
+        // 左侧内阴影：阴影右边界带圆角，阴影沿着边线弧度同步转弯
         addRoundedShadowBitmap(x, y, RAIL_SHADOW_W, h, day ? 0.31 : 0.34, y == 0, y + h >= H);
     }
 
-    /** 整个左侧标签栏通高的内凹分割线：线在常驻区边缘向右约 10px，阴影向左渐淡，上下小圆角并避开左下圆角。 */
-    /** 整个左侧标签栏通高的内阴影：右边界带上下小圆角（R=8），阴影向左渐淡并跟随圆角弧度。 */
+    /** 整个左侧标签栏通高的内阴影：右边界带上下小圆角（R=16），阴影向左渐淡并跟随圆角弧度。 */
     private void addRailLineShadow(int sy, int sh) {
         boolean full = (sy == 0 && sh >= H);
         double maxA = day ? 0.125 : 0.185;
@@ -924,19 +911,21 @@ final class DvrPage {
                 + " inv=" + (t3 - t2) / 1_000_000L + " total=" + (t3 - t0) / 1_000_000L);
     }
 
-    private static final int NAV_W = 136;
+    private static final int NAV_W = 140;
 
     private void buildSidebar(int active) {
-        // 侧栏按原厂：顶部直角，左下角保留约 16px 圆角，右侧 1px 暗分界线
-        addRR(16, 0, NAV_W - 16, H, 0, railBg());
-        addRR(0, 0, 16, H - 16, 0, railBg());
-        addCircle(16, H - 16, 16, railBg());
+        // 侧栏按原厂：左缘落在阴影线 x=10，左上/左下小圆角 R=16，右侧 1px 分界线
+        int railR = RAIL_CURVE_R;
+        addRR(RAIL_LINE_X + railR, 0, NAV_W - RAIL_LINE_X - railR, H, 0, railBg());
+        addRR(RAIL_LINE_X, railR, NAV_W - RAIL_LINE_X, H - 2 * railR, 0, railBg());
+        addCircle(RAIL_LINE_X + railR, railR, railR, railBg());
+        addCircle(RAIL_LINE_X + railR, H - railR, railR, railBg());
         addRR(NAV_W - 1, 0, 1, H, 0, day ? color(212, 213, 216) : railEdge());
         addRailLineShadow(0, H);
 
         String[] names = { "实时画面", "我的文件", "设置" };
         int itemH = 132;
-        int navCx = (10 + NAV_W - 1) / 2; // 位于阴影线右缘与右侧边线之间居中
+        int navCx = (RAIL_LINE_X + NAV_W - 1) / 2; // 位于阴影线右缘与右侧边线之间居中
         for (int i = 0; i < 3; i++) {
             final int idx = i;
             int yy = i * itemH;
@@ -950,7 +939,7 @@ final class DvrPage {
             } else {
                 drawSidebarIcon(i, navCx, cy, fg(), railBg());
             }
-            label("Nav" + i, names[i], 10, yy + 78, NAV_W - 1 - 10, 30, 22,
+            label("Nav" + i, names[i], RAIL_LINE_X, yy + 78, NAV_W - 1 - RAIL_LINE_X, 30, 22,
                     sel ? color(0, 0, 0) : fg(), 1, 1, sel ? FONT_BOLD : FONT);
             addClickable("NavHit" + i, "", 0, yy, NAV_W, itemH, 18, fg(), 1, () -> switchTab(idx));
         }
