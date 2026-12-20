@@ -1,4 +1,4 @@
-package dvr26;
+package dvr27;
 
 import de.vw.mib.configuration.SkinInformationReceiver;
 import de.vw.mib.configuration.SkinInformationService;
@@ -74,21 +74,21 @@ final class DvrPage {
 
     // 日间 / 夜间两套配色（直接对齐虚拟机原厂 HMI 实测色，主题强调色跟随氛围灯）
     private boolean day;
-    private Color bg() { return day ? color(234, 234, 234) : color(0, 0, 0); }
-    private Color card() { return day ? color(236, 236, 236) : color(21, 21, 21); }
-    private Color tile() { return day ? color(225, 225, 225) : color(30, 30, 30); }
-    private Color tileHi() { return day ? color(214, 214, 214) : color(40, 40, 40); }
-    private Color divider() { return day ? color(212, 212, 212) : color(32, 32, 32); }
+    private Color bg() { return day ? color(226, 227, 229) : color(0, 0, 0); }
+    private Color card() { return day ? color(247, 247, 248) : color(21, 21, 21); }
+    private Color tile() { return day ? color(230, 231, 234) : color(30, 30, 30); }
+    private Color tileHi() { return day ? color(216, 218, 222) : color(40, 40, 40); }
+    private Color divider() { return day ? color(205, 207, 211) : color(32, 32, 32); }
     private Color screenBg() { return day ? color(222, 224, 226) : color(10, 10, 10); }
-    private Color tileSubtle() { return day ? color(230, 230, 230) : color(26, 26, 26); }
-    private Color borderLine() { return day ? color(214, 214, 214) : color(43, 43, 43); }
+    private Color tileSubtle() { return day ? color(236, 237, 239) : color(26, 26, 26); }
+    private Color borderLine() { return day ? color(199, 201, 205) : color(43, 43, 43); }
     private Color overlayBg() { return color(18, 20, 24); }
-    private Color fg() { return day ? color(0, 0, 0) : color(242, 242, 242); }
-    private Color muted() { return day ? color(62, 62, 66) : color(160, 160, 164); }
-    private Color muted2() { return day ? color(98, 98, 102) : color(108, 108, 112); }
+    private Color fg() { return day ? color(20, 22, 26) : color(242, 242, 242); }
+    private Color muted() { return day ? color(66, 69, 75) : color(160, 160, 164); }
+    private Color muted2() { return day ? color(104, 108, 116) : color(108, 108, 112); }
     private Color red() { return color(255, 81, 72); }
     private Color green() { return day ? color(30, 140, 82) : color(53, 194, 122); }
-    private Color track() { return day ? color(204, 204, 204) : color(42, 42, 42); }
+    private Color track() { return day ? color(202, 205, 211) : color(42, 42, 42); }
     private Color light() { return color(245, 247, 250); }
     private Color statusCard() { return color(21, 29, 47); }
     private Color statusSub() { return color(140, 152, 172); }
@@ -99,10 +99,10 @@ final class DvrPage {
     private SkinInformationReceiver themeReceiver;
 
     private Color accent() { return color((accentRgb >> 16) & 255, (accentRgb >> 8) & 255, accentRgb & 255); }
-    private Color railBg() { return day ? color(236, 236, 236) : color(14, 14, 14); }
-    private Color accentSoft() { return colorHex(blendHex(accentRgb, day ? 0xECECEC : 0x0E0E0E, 0.82)); }
-    private Color railEdge() { return day ? color(204, 204, 204) : color(8, 8, 8); }
-    private Color railHighlight() { return day ? color(246, 246, 246) : color(20, 20, 20); }
+    private Color railBg() { return day ? color(236, 237, 239) : color(14, 14, 14); }
+    private Color accentSoft() { return colorHex(blendHex(accentRgb, day ? 0xEAEAEC : 0x0E0E0E, 0.82)); }
+    private Color railEdge() { return day ? color(200, 201, 204) : color(8, 8, 8); }
+    private Color railHighlight() { return day ? color(246, 246, 248) : color(20, 20, 20); }
     private Color accentDark() {
         return colorHex(blendHex(accentRgb, 0x000000, 0.28));
     }
@@ -119,19 +119,16 @@ final class DvrPage {
     }
 
     private void addActiveNavTile(int x, int y, int w, int h) {
-        // 对齐原厂虚拟机侧栏选中块：面状主题色渐变 + 左缘 12px 内阴影 + 底部 20px 柔和收尾
-        int rail = day ? 0xECECEC : 0x0E0E0E;
+        // 选中块按原厂：整块是干净的面状主题色轻微渐变，不再叠加左侧暗带和下方光晕
         int top = blendHex(accentRgb, day ? 0xFFFFFF : 0xE8E8E8, day ? 0.12 : 0.10);
         int bottom = blendHex(accentRgb, 0x000000, day ? 0.10 : 0.08);
-        int startX = x + 12;
-        int usable = Math.max(1, w - 12);
         int cols = 8, rows = 8;
         for (int c = 0; c < cols; c++) {
-            int x0 = startX + usable * c / cols;
-            int x1 = startX + usable * (c + 1) / cols;
+            int x0 = x + w * c / cols;
+            int x1 = x + w * (c + 1) / cols;
             double hx = cols <= 1 ? 0 : c / (double) (cols - 1);
-            int leftCol = blendHex(top, 0x000000, 0.08 * hx);
-            int rightCol = blendHex(bottom, 0x000000, 0.08 * hx);
+            int leftCol = blendHex(top, 0x000000, 0.05 * hx);
+            int rightCol = blendHex(bottom, 0x000000, 0.05 * hx);
             for (int r = 0; r < rows; r++) {
                 int y0 = y + h * r / rows;
                 int y1 = y + h * (r + 1) / rows;
@@ -140,36 +137,31 @@ final class DvrPage {
                         colorHex(blendHex(leftCol, rightCol, vy)));
             }
         }
-        int sw = 4;
-        for (int c = 0; c < sw; c++) {
-            int x0 = x + 12 * c / sw;
-            int x1 = x + 12 * (c + 1) / sw;
-            double dark = (c == sw - 1) ? 0.30 : (c == 0 ? 0.24 : 0.28);
-            for (int r = 0; r < 4; r++) {
-                int y0 = y + h * r / 4;
-                int y1 = y + h * (r + 1) / 4;
-                int base = blendHex(top, bottom, r / 3.0);
-                addRR(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0), 0,
-                        colorHex(blendHex(base, 0x000000, dark)));
-            }
-        }
-        int fadeBase = blendHex(bottom, 0x000000, 0.10);
-        for (int i = 0; i < 10; i++) {
-            double remain = 1.0 - i / 10.0;
-            double weight = (day ? 0.32 : 0.30) * remain * remain;
-            addRR(x, y + h + i * 2, w, 2, 0,
-                    colorHex(blendHex(rail, fadeBase, weight)));
-        }
+    }
+
+    private void addCardBox(int x, int y, int w, int h, int r) {
+        if (day) addRR(x - 1, y - 1, w + 2, h + 2, r + 1, color(199, 201, 205));
+        addRR(x, y, w, h, r, card());
+    }
+
+    private void addTileBox(int x, int y, int w, int h, int r) {
+        if (day) addRR(x - 1, y - 1, w + 2, h + 2, r + 1, color(193, 196, 201));
+        addRR(x, y, w, h, r, tile());
     }
 
     private void addRailShadow() {
-        int cols = 6;
-        for (int i = 0; i < cols; i++) {
-            int x0 = 12 * i / cols, x1 = 12 * (i + 1) / cols;
-            double t = cols <= 1 ? 0 : i / (double) (cols - 1);
-            int c = day ? blendHex(0xECECEC, 0x000000, 0.02 + 0.07 * t)
-                    : blendHex(0x0E0E0E, 0x000000, 0.58 + 0.42 * t);
-            addRR(x0, 16, Math.max(1, x1 - x0), H - 32, 0, colorHex(c));
+        if (!day) return;
+        // 原厂日间：贴系统常驻栏一侧的轻阴影，窄而柔，上下用小圆角自然收口
+        int base = 0xECEDEF;
+        int layers = 6, w = 12;
+        for (int i = 0; i < layers; i++) {
+            int wi = w - i * 2;
+            int inset = i * 2;
+            double t = layers <= 1 ? 0 : i / (double) (layers - 1);
+            double alpha = 0.02 + 0.095 * t;
+            addRR(0, inset, Math.max(2, wi), H - inset * 2,
+                    Math.min(6, Math.max(1, wi / 2)),
+                    colorHex(blendHex(base, 0x000000, alpha)));
         }
     }
     private Color accentFg() {
@@ -869,8 +861,8 @@ final class DvrPage {
         addRR(16, 0, NAV_W - 16, H, 0, railBg());
         addRR(0, 0, 16, H - 16, 0, railBg());
         addCircle(16, H - 16, 16, railBg());
-        addRR(NAV_W - 1, 0, 1, H, 0, day ? color(236, 236, 236) : railEdge());
-        addRailLeftShadow();
+        addRR(NAV_W - 1, 0, 1, H, 0, day ? color(212, 213, 216) : railEdge());
+        addRailShadow();
 
         String[] names = { "实时画面", "我的文件", "设置" };
         int itemH = 132;
@@ -899,18 +891,7 @@ final class DvrPage {
         addClickable("SideExitHit", "", 0, exitY, NAV_W, exitH, 18, fg(), 1, this::close);
     }
 
-    private void addRailLeftShadow() {
-        if (!day) return;
-        // 原厂日间：系统常驻栏右侧向本应用最左缘投下柔和阴影，向右渐隐（x=0 最暗）
-        int w = 14, cols = 8;
-        for (int i = 0; i < cols; i++) {
-            int x0 = w * i / cols, x1 = w * (i + 1) / cols;
-            double t = i / (double) (cols - 1);
-            int c = blendHex(0xECECEC, 0x000000, 0.20 - 0.17 * t);
-            addRR(x0, 0, Math.max(1, x1 - x0), H, 0, colorHex(c));
-        }
-    }
-
+    
     /** 经典电源关闭图标：圆环顶部留口 + 中间竖杠，单张透明位图一次绘制。 */
     private void drawPowerIcon(int cx, int cy, Color col, Color bgCol) {
         int R = 19, box = 52;
@@ -1429,7 +1410,7 @@ final class DvrPage {
 
     private void buildFiles() {
         int X = 152, Y = 14, VW = W - 168, VH = H - 28;
-        addRR(X, Y, VW, VH, 40, card());
+        addCardBox(X, Y, VW, VH, 40);
         int px = X + 28, pw = VW - 56;
 
         // 第一行：分类 + 排序（点击可切换最新/最早）
@@ -1445,7 +1426,7 @@ final class DvrPage {
         }
         int sortW = 132;
         int sortX = X + VW - 28 - sortW;
-        addRR(sortX, catY, sortW, catH, catH / 2, tile());
+        addTileBox(sortX, catY, sortW, catH, catH / 2);
         addClickable("Sort", sortNewest ? "最新 ↓" : "最早 ↑", sortX, catY, sortW, catH, 20, day ? accentDark() : accent(), 1, () -> {
             sortNewest = !sortNewest;
             page = 0;
@@ -1459,12 +1440,12 @@ final class DvrPage {
         int nextW = 112;
         int nextX = X + VW - 28 - nextW;
         int prevX = nextX - 84 - nextW;
-        addRR(prevX, y2, nextW, h2, h2 / 2, tile());
+        addTileBox(prevX, y2, nextW, h2, h2 / 2);
         addClickable("Prev", "上一页", prevX, y2, nextW, h2, 19, page > 0 ? fg() : muted2(), 1, () -> {
             if (page > 0) { page--; rebuild(); }
         });
         label("PageLabel", (page + 1) + " / " + pages, prevX + nextW, y2, 84, h2, 19, muted(), 1);
-        addRR(nextX, y2, nextW, h2, h2 / 2, tile());
+        addTileBox(nextX, y2, nextW, h2, h2 / 2);
         addClickable("Next", "下一页", nextX, y2, nextW, h2, 19, page < pages - 1 ? fg() : muted2(), 1, () -> {
             if (page < pages - 1) { page++; rebuild(); }
         });
@@ -1485,10 +1466,10 @@ final class DvrPage {
             int x = px + c * (cardW + gap);
             int y = listTop + r * (cardH + gap);
             final int cardIndex = i;
-            addRR(x, y, cardW, cardH, 22, tile());
+            addTileBox(x, y, cardW, cardH, 22);
             String up = name.toUpperCase(Locale.US);
             String tag = up.endsWith(".JPG") ? "照片" : (category == 1 ? "紧急录像" : "▶ 录像");
-            label("CardTag" + i, tag, x + 20, y + 16, cardW - 40, 26, 16, color(182, 186, 194), 0);
+            label("CardTag" + i, tag, x + 20, y + 16, cardW - 40, 26, 16, muted2(), 0);
             label("CardTime" + i, prettyTime(name), x + 16, y + cardH - 62, cardW - 32, 32, 24, fg(), 0, 1, FONT_BOLD);
             String detail = up.endsWith(".JPG") ? "记录仪照片"
                     : (resolution + " · " + durationLabel(guessDuration(name)));
@@ -1838,15 +1819,15 @@ final class DvrPage {
     // ---------- 设置 ----------
 private void buildSettings() {
         int X = 152, Y = 14, VW = W - 168, VH = H - 28;
-        addRR(X, Y, VW, VH, 40, card());
+        addCardBox(X, Y, VW, VH, 40);
         int pad = 24, gap = 16, statusH = 132;
         int colW = (VW - pad * 2 - gap) / 2;
         int colTop = Y + pad;
         int colH = VH - pad * 2 - statusH - gap;
         int lx = X + pad, rx = lx + colW + gap;
 
-        addRR(lx, colTop, colW, colH, 26, tile());
-        addRR(rx, colTop, colW, colH, 26, tile());
+        addTileBox(lx, colTop, colW, colH, 26);
+        addTileBox(rx, colTop, colW, colH, 26);
         label("SetLeftHead", "录像设置", lx + 26, colTop + 12, colW - 52, 36, 22, muted2(), 0, 1, FONT_BOLD);
         label("SetRightHead", "辅助设置", rx + 26, colTop + 12, colW - 52, 36, 22, muted2(), 0, 1, FONT_BOLD);
         addRR(lx + 26, colTop + 52, colW - 52, 2, 0, divider());
@@ -1878,15 +1859,15 @@ private void buildSettings() {
 
         // 底部存储卡信息条
         int sy = Y + VH - pad - statusH;
-        addRR(X + pad, sy, VW - pad * 2, statusH, 26, tile());
-        label("InfoHead", "存储卡", X + pad + 26, sy + 12, 200, 28, 20, muted2(), 0, 1, FONT_BOLD);
+        addTileBox(X + pad, sy, VW - pad * 2, statusH, 26);
+        label("InfoHead", "存储卡", X + pad + 26, sy + 8, 200, 24, 20, muted2(), 0, 1, FONT_BOLD);
         boolean hasStore = connected && sdCapacityKb > 0;
         label("Info1", hasStore ? "已用 " + storageSummary() : (connected ? "未检测到存储卡" : "未连接记录仪"),
-                X + pad + 26, sy + 40, 560, 38, 28, hasStore ? fg() : muted2(), 0, 1, FONT_BOLD);
+                X + pad + 26, sy + 40, 560, 36, 28, hasStore ? fg() : muted2(), 0, 1, FONT_BOLD);
         label("Info3", "软件版本 0.5.8 · 记录仪固件 " + (deviceVersion.isEmpty() ? "—" : deviceVersion),
-                X + pad + 26, sy + 90, 620, 26, 19, muted2(), 0);
+                X + pad + 26, sy + 92, 620, 26, 19, muted2(), 0);
         String dev = deviceModel == null || deviceModel.isEmpty() ? "" : " · 设备 " + deviceModel;
-        label("Info4", "录像分辨率 " + resolution + dev, X + pad + VW - pad * 2 - 500, sy + 90, 474, 26, 19, muted2(), 2);
+        label("Info4", "录像分辨率 " + resolution + dev, X + pad + VW - pad * 2 - 500, sy + 92, 474, 26, 19, muted2(), 2);
     }
 
     private void drawSettingRow(final DvrAdapter.SettingItem item, String id, int cx, int ry, int cardW, int rowH) {
@@ -1923,7 +1904,7 @@ private void buildSettings() {
     }
 
     private void drawChoice(String id, String caption, int x, int y, int w, int h, Runnable action) {
-        addRR(x, y, w, h, h / 2, card());
+        addCardBox(x, y, w, h, h / 2);
         addClickable(id, caption, x, y, w, h, 22, fg(), 1, action);
     }
 
