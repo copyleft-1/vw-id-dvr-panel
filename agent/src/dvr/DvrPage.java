@@ -1,4 +1,4 @@
-package dvr24;
+package dvr25;
 
 import de.vw.mib.configuration.SkinInformationReceiver;
 import de.vw.mib.configuration.SkinInformationService;
@@ -74,21 +74,21 @@ final class DvrPage {
 
     // 日间 / 夜间两套配色（直接对齐虚拟机原厂 HMI 实测色，主题强调色跟随氛围灯）
     private boolean day;
-    private Color bg() { return day ? color(194, 194, 194) : color(0, 0, 0); }
-    private Color card() { return day ? color(198, 198, 198) : color(21, 21, 21); }
-    private Color tile() { return day ? color(184, 184, 184) : color(30, 30, 30); }
-    private Color tileHi() { return day ? color(170, 170, 170) : color(40, 40, 40); }
-    private Color divider() { return day ? color(173, 173, 173) : color(32, 32, 32); }
-    private Color screenBg() { return day ? color(48, 50, 54) : color(10, 10, 10); }
-    private Color tileSubtle() { return day ? color(190, 190, 190) : color(26, 26, 26); }
-    private Color borderLine() { return day ? color(168, 168, 168) : color(43, 43, 43); }
+    private Color bg() { return day ? color(234, 234, 234) : color(0, 0, 0); }
+    private Color card() { return day ? color(236, 236, 236) : color(21, 21, 21); }
+    private Color tile() { return day ? color(225, 225, 225) : color(30, 30, 30); }
+    private Color tileHi() { return day ? color(214, 214, 214) : color(40, 40, 40); }
+    private Color divider() { return day ? color(212, 212, 212) : color(32, 32, 32); }
+    private Color screenBg() { return day ? color(222, 224, 226) : color(10, 10, 10); }
+    private Color tileSubtle() { return day ? color(230, 230, 230) : color(26, 26, 26); }
+    private Color borderLine() { return day ? color(214, 214, 214) : color(43, 43, 43); }
     private Color overlayBg() { return color(18, 20, 24); }
     private Color fg() { return day ? color(0, 0, 0) : color(242, 242, 242); }
     private Color muted() { return day ? color(62, 62, 66) : color(160, 160, 164); }
     private Color muted2() { return day ? color(98, 98, 102) : color(108, 108, 112); }
     private Color red() { return color(255, 81, 72); }
     private Color green() { return day ? color(30, 140, 82) : color(53, 194, 122); }
-    private Color track() { return day ? color(176, 176, 176) : color(42, 42, 42); }
+    private Color track() { return day ? color(204, 204, 204) : color(42, 42, 42); }
     private Color light() { return color(245, 247, 250); }
     private Color statusCard() { return color(21, 29, 47); }
     private Color statusSub() { return color(140, 152, 172); }
@@ -99,10 +99,10 @@ final class DvrPage {
     private SkinInformationReceiver themeReceiver;
 
     private Color accent() { return color((accentRgb >> 16) & 255, (accentRgb >> 8) & 255, accentRgb & 255); }
-    private Color railBg() { return day ? color(198, 198, 198) : color(14, 14, 14); }
-    private Color accentSoft() { return colorHex(blendHex(accentRgb, day ? 0xC6C6C6 : 0x0E0E0E, 0.82)); }
-    private Color railEdge() { return day ? color(176, 176, 176) : color(8, 8, 8); }
-    private Color railHighlight() { return day ? color(214, 214, 214) : color(20, 20, 20); }
+    private Color railBg() { return day ? color(236, 236, 236) : color(14, 14, 14); }
+    private Color accentSoft() { return colorHex(blendHex(accentRgb, day ? 0xECECEC : 0x0E0E0E, 0.82)); }
+    private Color railEdge() { return day ? color(204, 204, 204) : color(8, 8, 8); }
+    private Color railHighlight() { return day ? color(246, 246, 246) : color(20, 20, 20); }
     private Color accentDark() {
         return colorHex(blendHex(accentRgb, 0x000000, 0.28));
     }
@@ -120,7 +120,7 @@ final class DvrPage {
 
     private void addActiveNavTile(int x, int y, int w, int h) {
         // 对齐原厂虚拟机侧栏选中块：面状主题色渐变 + 左缘 12px 内阴影 + 底部 20px 柔和收尾
-        int rail = day ? 0xC6C6C6 : 0x0E0E0E;
+        int rail = day ? 0xECECEC : 0x0E0E0E;
         int top = blendHex(accentRgb, day ? 0xFFFFFF : 0xE8E8E8, day ? 0.12 : 0.10);
         int bottom = blendHex(accentRgb, 0x000000, day ? 0.10 : 0.08);
         int startX = x + 12;
@@ -167,7 +167,7 @@ final class DvrPage {
         for (int i = 0; i < cols; i++) {
             int x0 = 12 * i / cols, x1 = 12 * (i + 1) / cols;
             double t = cols <= 1 ? 0 : i / (double) (cols - 1);
-            int c = day ? blendHex(0xC6C6C6, 0x000000, 0.04 + 0.10 * t)
+            int c = day ? blendHex(0xECECEC, 0x000000, 0.02 + 0.07 * t)
                     : blendHex(0x0E0E0E, 0x000000, 0.58 + 0.42 * t);
             addRR(x0, 16, Math.max(1, x1 - x0), H - 32, 0, colorHex(c));
         }
@@ -869,7 +869,13 @@ final class DvrPage {
         addRR(16, 0, NAV_W - 16, H, 0, railBg());
         addRR(0, 0, 16, H - 16, 0, railBg());
         addCircle(16, H - 16, 16, railBg());
-        addRR(NAV_W - 1, 0, 1, H, 0, railEdge());
+        addRR(NAV_W - 1, 0, 1, H, 0, day ? color(206, 206, 206) : railEdge());
+        if (day) {
+            // 原厂日间靠菜单栏边缘的柔和阴影分割，而不是整栏压深
+            addRR(NAV_W, 0, 1, H, 0, color(223, 223, 223));
+            addRR(NAV_W + 1, 0, 2, H, 0, color(228, 228, 228));
+            addRR(NAV_W + 3, 0, 3, H, 0, color(232, 232, 232));
+        }
 
         String[] names = { "实时画面", "我的文件", "设置" };
         int itemH = 132;
@@ -986,8 +992,10 @@ final class DvrPage {
             recTimeLabel = label("RecTime", rec, 64, 22, 142, 44, 18, light(), 0, 1, FONT_BOLD);
         }
         if (!liveFrameShown) {
-            liveOverlayLabels.add((WidgetModel) label("LiveTitle", "记录仪已连接", 0, H / 2 - 54, W, 50, 34, light(), 1, 1, FONT_BOLD));
-            liveOverlayLabels.add((WidgetModel) label("LiveHint", "正在启动实时画面…", 0, H / 2 + 4, W, 34, 20, color(160, 172, 190), 1));
+            Color idleFg = day ? color(32, 32, 36) : light();
+            Color idleSub = day ? color(86, 90, 98) : color(160, 172, 190);
+            liveOverlayLabels.add((WidgetModel) label("LiveTitle", "记录仪已连接", 0, H / 2 - 54, W, 50, 34, idleFg, 1, 1, FONT_BOLD));
+            liveOverlayLabels.add((WidgetModel) label("LiveHint", "正在启动实时画面…", 0, H / 2 + 4, W, 34, 20, idleSub, 1));
         }
         int fsW = 150, fsH = 54, fsX = W - 28 - fsW, fsY = H - 84;
         addRR(fsX, fsY, fsW, fsH, 27, accent());
@@ -1000,7 +1008,8 @@ final class DvrPage {
     // ---------- 实时画面 ----------
     private void buildLive() {
         int X = 152, Y = 14, VW = W - 168, VH = H - 28;
-        Color sub = color(160, 172, 190);
+        Color sub = day ? color(86, 90, 98) : color(160, 172, 190);
+        Color idleFg = day ? color(32, 32, 36) : light();
         addRR(X, Y, VW, VH, 0, screenBg());
         // 实时画面同样铺满区域，按底部对齐裁掉上方多余部分，避免两侧留黑边并保住底部时间水印
         addVideoLayer(X, Y, VW, VH, true);
@@ -1031,11 +1040,11 @@ final class DvrPage {
         int cy = Y + VH / 2;
         if (connected) {
             if (!liveFrameShown) {
-                liveOverlayLabels.add((WidgetModel) label("LiveTitle", "记录仪已连接", X, cy - 54, VW, 50, 34, light(), 1, 1, FONT_BOLD));
+                liveOverlayLabels.add((WidgetModel) label("LiveTitle", "记录仪已连接", X, cy - 54, VW, 50, 34, idleFg, 1, 1, FONT_BOLD));
                 liveOverlayLabels.add((WidgetModel) label("LiveHint", "正在启动实时画面…", X, cy + 4, VW, 34, 20, sub, 1));
             }
         } else if (connecting) {
-            label("Connecting", "正在连接记录仪…", X, cy - 96, VW, 50, 32, light(), 1, 1, FONT_BOLD);
+            label("Connecting", "正在连接记录仪…", X, cy - 96, VW, 50, 32, idleFg, 1, 1, FONT_BOLD);
             label("ConnSub", "正在连接热点 " + ssidText(), X, cy - 40, VW, 34, 21, sub, 1);
             label("ConnTip", "请稍候，约 5–15 秒", X, cy, VW, 30, 18, sub, 1);
             int cw = 168, chh = 54, cx = X + (VW - cw) / 2, cty = cy + 48;
@@ -1043,14 +1052,14 @@ final class DvrPage {
             addClickable("CancelConn", "取消", cx, cty, cw, chh, 21, light(), 1, this::stopPreview, FONT_BOLD);
         } else if (!connError.isEmpty()) {
             String failTitle = connError.startsWith("记录仪连接已断开") ? "连接已断开" : "连接失败";
-            label("ConnFailTitle", failTitle, X, cy - 92, VW, 48, 32, light(), 1, 1, FONT_BOLD);
-            label("ConnSub", connError, X + 60, cy - 36, VW - 120, 34, 20, red(), 1);
+            label("ConnFailTitle", failTitle, X, cy - 92, VW, 48, 32, idleFg, 1, 1, FONT_BOLD);
+            label("ConnSub", connError, X + 60, cy - 36, VW - 120, 34, 20, day ? red() : red(), 1);
             int rw = 204, rh = 58, rx = X + (VW - rw) / 2, ry = cy + 34;
             addRR(rx, ry, rw, rh, 29, accent());
             addClickable("Reconnect", "重新连接", rx, ry, rw, rh, 23, accentFg(), 1, this::confirmConnect, FONT_BOLD);
         } else {
             int bigW = 264, bigH = 74, bigX = X + (VW - bigW) / 2, bigY = cy - 18;
-            label("IdleTitle", "行车记录仪未连接", X, cy - 136, VW, 48, 32, light(), 1, 1, FONT_BOLD);
+            label("IdleTitle", "行车记录仪未连接", X, cy - 136, VW, 48, 32, idleFg, 1, 1, FONT_BOLD);
             label("IdleHint", "点击下方按钮连接", X, cy - 88, VW, 32, 20, sub, 1);
             addRR(bigX, bigY, bigW, bigH, 37, accent());
             addClickable("ConnectBig", "点击连接", bigX, bigY, bigW, bigH, 26, accentFg(), 1, this::startConnect, FONT_BOLD);
@@ -1430,7 +1439,7 @@ final class DvrPage {
         int sortW = 132;
         int sortX = X + VW - 28 - sortW;
         addRR(sortX, catY, sortW, catH, catH / 2, tile());
-        addClickable("Sort", sortNewest ? "最新 ↓" : "最早 ↑", sortX, catY, sortW, catH, 20, accent(), 1, () -> {
+        addClickable("Sort", sortNewest ? "最新 ↓" : "最早 ↑", sortX, catY, sortW, catH, 20, day ? accentDark() : accent(), 1, () -> {
             sortNewest = !sortNewest;
             page = 0;
             rebuild();
