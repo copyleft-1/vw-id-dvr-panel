@@ -1,4 +1,4 @@
-package dvr21;
+package dvr23;
 
 import de.vw.mib.configuration.SkinInformationReceiver;
 import de.vw.mib.configuration.SkinInformationService;
@@ -239,6 +239,8 @@ final class DvrPage {
     private TextArea playLoadingLabel;
     private String overlayChoiceKey;
     private boolean overlayConnect;
+    private static final String UI_CONF_PATH = "/data/dvr-panel-agent/dvr-page.conf";
+    private boolean autoConnect;
     private String connError = "";
     private int connGen;
     private int hbFails;
@@ -294,6 +296,7 @@ final class DvrPage {
 
     private DvrPage(Container stage) {
         this.day = isSystemDayMode();
+        loadUiPrefs();
         this.stage = stage;
         this.host = (Container) stage.getScreen();
         Container mainBar = DvrAgent.findNamed((Container) stage.getScreen(), "ScreenAreaMainBar", 6);
@@ -1011,17 +1014,17 @@ final class DvrPage {
             recTimeLabel = label("RecTime", rec, X + 66, Y + 22, 138, 44, 18, light(), 0, 1, FONT_BOLD);
         }
 
-        // 右上角：断开 + 全屏（连接相关操作不再放左侧栏）
+        // 右上角：只保留全屏；断开放到左上角 REC 下方，避免和全屏挨太近误触
         if (connected) {
             int fsW = 112, fsH = 44, fsX = X + VW - 24 - fsW, fsY = Y + 22;
-            int dsW = 112, dsX = fsX - 12 - dsW;
-            addRR(dsX, fsY, dsW, fsH, 22, overlayBg());
-            addClickable("LiveDisconnect", "断开", dsX, fsY, dsW, fsH, 18, light(), 1, this::stopPreview, FONT_BOLD);
             addRR(fsX, fsY, fsW, fsH, 22, accent());
             addClickable("LiveFullscreen", "全屏", fsX, fsY, fsW, fsH, 18, accentFg(), 1, () -> {
                 liveFullscreen = true;
                 rebuild();
             }, FONT_BOLD);
+            int dsW = 112, dsH = 40, dsX = X + 24, dsY = Y + 78;
+            addRR(dsX, dsY, dsW, dsH, 20, overlayBg());
+            addClickable("LiveDisconnect", "断开", dsX, dsY, dsW, dsH, 17, light(), 1, this::stopPreview, FONT_BOLD);
         }
 
         // 中央状态区：未连接 / 连接中+取消 / 失败+重新连接 都集中在这里分行显示
@@ -1046,7 +1049,9 @@ final class DvrPage {
             addRR(rx, ry, rw, rh, 29, accent());
             addClickable("Reconnect", "重新连接", rx, ry, rw, rh, 23, accentFg(), 1, this::confirmConnect, FONT_BOLD);
         } else {
-            int bigW = 264, bigH = 74, bigX = X + (VW - bigW) / 2, bigY = cy - bigH / 2;
+            int bigW = 264, bigH = 74, bigX = X + (VW - bigW) / 2, bigY = cy - 18;
+            label("IdleTitle", "行车记录仪未连接", X, cy - 136, VW, 48, 32, light(), 1, 1, FONT_BOLD);
+            label("IdleHint", "点击下方按钮连接", X, cy - 88, VW, 32, 20, sub, 1);
             addRR(bigX, bigY, bigW, bigH, 37, accent());
             addClickable("ConnectBig", "点击连接", bigX, bigY, bigW, bigH, 26, accentFg(), 1, this::startConnect, FONT_BOLD);
         }
@@ -1070,10 +1075,32 @@ final class DvrPage {
         return String.format(Locale.US, "%.1f / %.1f GB", used / 1048576.0, sdCapacityKb / 1048576.0);
     }
 
+    private void loadUiPrefs() {
+        try {
+            java.nio.file.Path path = java.nio.file.Paths.get(UI_CONF_PATH);
+            if (java.nio.file.Files.isRegularFile(path)) {
+                for (String line : java.nio.file.Files.readAllLines(path, java.nio.charset.StandardCharsets.UTF_8)) {
+                    if ("autoConnect=1".equals(line.trim())) autoConnect = true;
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void saveUiPrefs() {
+        try {
+            java.nio.file.Files.write(java.nio.file.Paths.get(UI_CONF_PATH),
+                    ("autoConnect=" + (autoConnect ? "1" : "0") + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Throwable ignored) {}
+    }
+
     private void startConnect() {
         if (connecting || connected) return;
-        overlayConnect = true;
         connError = "";
+        if (autoConnect) {
+            confirmConnect();
+            return;
+        }
+        overlayConnect = true;
         rebuild();
     }
 
@@ -1443,16 +1470,13 @@ final class DvrPage {
             int y = listTop + r * (cardH + gap);
             final int cardIndex = i;
             addRR(x, y, cardW, cardH, 22, tile());
-            int thumbH = cardH - 62;
-            // 深色缩略图区（没有解码实时帧，先用暗色块占位）
-            addRR(x + 8, y + 8, cardW - 16, thumbH, 16, screenBg());
             String up = name.toUpperCase(Locale.US);
             String tag = up.endsWith(".JPG") ? "照片" : (category == 1 ? "紧急录像" : "▶ 录像");
-            label("CardTag" + i, tag, x + 20, y + 16, cardW - 120, 26, 16, color(170, 174, 182), 0);
-            label("CardTime" + i, prettyTime(name), x + 16, y + thumbH + 6, cardW - 32, 30, 22, fg(), 0, 1, FONT_BOLD);
+            label("CardTag" + i, tag, x + 20, y + 16, cardW - 40, 26, 16, color(182, 186, 194), 0);
+            label("CardTime" + i, prettyTime(name), x + 16, y + cardH - 62, cardW - 32, 32, 24, fg(), 0, 1, FONT_BOLD);
             String detail = up.endsWith(".JPG") ? "记录仪照片"
                     : (resolution + " · " + durationLabel(guessDuration(name)));
-            label("CardSub" + i, detail, x + 16, y + thumbH + 36, cardW - 32, 20, 14, muted2(), 0);
+            label("CardSub" + i, detail, x + 16, y + cardH - 30, cardW - 32, 20, 14, muted2(), 0);
             addClickable("Card" + i, "", x, y, cardW, cardH, 16, fg(), 1, () -> openPlayer(base + cardIndex));
         }
         if (count == 0) {
@@ -1807,8 +1831,8 @@ private void buildSettings() {
 
         addRR(lx, colTop, colW, colH, 26, tile());
         addRR(rx, colTop, colW, colH, 26, tile());
-        label("SetLeftHead", "录像设置", lx + 26, colTop + 16, colW - 52, 28, 18, muted2(), 0, 1, FONT_BOLD);
-        label("SetRightHead", "辅助设置", rx + 26, colTop + 16, colW - 52, 28, 18, muted2(), 0, 1, FONT_BOLD);
+        label("SetLeftHead", "录像设置", lx + 26, colTop + 12, colW - 52, 36, 22, muted2(), 0, 1, FONT_BOLD);
+        label("SetRightHead", "辅助设置", rx + 26, colTop + 12, colW - 52, 36, 22, muted2(), 0, 1, FONT_BOLD);
         addRR(lx + 26, colTop + 52, colW - 52, 2, 0, divider());
         addRR(rx + 26, colTop + 52, colW - 52, 2, 0, divider());
 
@@ -1816,6 +1840,8 @@ private void buildSettings() {
         final List<DvrAdapter.SettingItem> items = new ArrayList<DvrAdapter.SettingItem>(settings.items);
         items.add(new DvrAdapter.SettingItem("__day", "日间模式", "toggle",
                 day ? "on" : "off", "页面日间/夜间主题", null));
+        items.add(new DvrAdapter.SettingItem("__autoconnect", "直接连接", "toggle",
+                autoConnect ? "on" : "off", "点击连接后跳过确认弹窗，直接全自动连接", null));
 
         int leftCount = Math.min(4, (items.size() + 1) / 2);
         int rightCount = items.size() - leftCount;
@@ -1830,30 +1856,33 @@ private void buildSettings() {
         }
 
         int statusY = colTop + 58 + rightCount * rowH;
-        label("SetInfoL", "设备状态", rx + 26, statusY, colW - 200, rowH, 21, fg(), 0);
+        label("SetInfoL", "设备状态", rx + 26, statusY, colW - 200, rowH, 25, fg(), 0);
         addCircle(rx + colW - 26 - 88, statusY + rowH / 2, 5, connected ? green() : muted2());
-        label("SetInfoV", connected ? "正常" : "未连接", rx + colW - 26 - 76, statusY, 76, rowH, 19, muted(), 0);
+        label("SetInfoV", connected ? "正常" : "未连接", rx + colW - 26 - 76, statusY, 76, rowH, 22, muted(), 0);
 
         // 底部存储卡信息条
         int sy = Y + VH - pad - statusH;
         addRR(X + pad, sy, VW - pad * 2, statusH, 26, tile());
-        label("InfoHead", "存储卡", X + pad + 26, sy + 12, 200, 24, 16, muted2(), 0, 1, FONT_BOLD);
+        label("InfoHead", "存储卡", X + pad + 26, sy + 10, 200, 26, 19, muted2(), 0, 1, FONT_BOLD);
         boolean hasStore = connected && sdCapacityKb > 0;
         label("Info1", hasStore ? "已用 " + storageSummary() : (connected ? "未检测到存储卡" : "未连接记录仪"),
-                X + pad + 26, sy + 34, 560, 32, 22, hasStore ? fg() : muted2(), 0, 1, FONT_BOLD);
+                X + pad + 26, sy + 34, 560, 34, 27, hasStore ? fg() : muted2(), 0, 1, FONT_BOLD);
         label("Info3", "软件版本 0.5.8 · 记录仪固件 " + (deviceVersion.isEmpty() ? "—" : deviceVersion),
-                X + pad + 26, sy + 68, 620, 22, 15, muted2(), 0);
+                X + pad + 26, sy + 68, 620, 24, 18, muted2(), 0);
         String dev = deviceModel == null || deviceModel.isEmpty() ? "" : " · 设备 " + deviceModel;
-        label("Info4", "录像分辨率 " + resolution + dev, X + pad + VW - pad * 2 - 460, sy + 68, 434, 22, 15, muted2(), 2);
+        label("Info4", "录像分辨率 " + resolution + dev, X + pad + VW - pad * 2 - 500, sy + 68, 474, 24, 18, muted2(), 2);
     }
 
     private void drawSettingRow(final DvrAdapter.SettingItem item, String id, int cx, int ry, int cardW, int rowH) {
         if (item.isToggle()) {
             final boolean on = "on".equalsIgnoreCase(item.value);
-            label(id + "L", item.label, cx + 26, ry, cardW - 160, rowH, 21, fg(), 0);
+            label(id + "L", item.label, cx + 26, ry, cardW - 190, rowH, 25, fg(), 0);
             drawToggle(cx + cardW - 26 - 70, ry + rowH / 2 - 18, on, () -> {
                 if ("__day".equals(item.key)) {
                     day = !day;
+                } else if ("__autoconnect".equals(item.key)) {
+                    autoConnect = !autoConnect;
+                    saveUiPrefs();
                 } else {
                     item.value = on ? "off" : "on";
                     final String v = item.value;
@@ -1862,9 +1891,9 @@ private void buildSettings() {
                 rebuild();
             }, id + "T", cx + 26, ry, cardW - 52, rowH);
         } else if (item.isChoice()) {
-            label(id + "L", item.label, cx + 26, ry, cardW - 230, rowH, 21, fg(), 0);
-            drawChoice(id + "V", item.displayValue() + "  ›", cx + cardW - 26 - 176,
-                    ry + rowH / 2 - 20, 176, 40, () -> {
+            label(id + "L", item.label, cx + 26, ry, cardW - 240, rowH, 25, fg(), 0);
+            drawChoice(id + "V", item.displayValue() + "  ›", cx + cardW - 26 - 196,
+                    ry + rowH / 2 - 23, 196, 46, () -> {
                         overlayChoiceKey = item.key;
                         rebuild();
                     });
@@ -1879,7 +1908,7 @@ private void buildSettings() {
 
     private void drawChoice(String id, String caption, int x, int y, int w, int h, Runnable action) {
         addRR(x, y, w, h, h / 2, card());
-        addClickable(id, caption, x, y, w, h, 18, fg(), 1, action);
+        addClickable(id, caption, x, y, w, h, 22, fg(), 1, action);
     }
 
     private static String cycle(String cur, String[] opts) {
