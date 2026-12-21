@@ -5,7 +5,7 @@ import de.vw.mib.graphics.drawable.image.ImageDrawable;
 import de.vw.mib.graphics.image.BufferImage;
 import de.vw.mib.graphics.image.ImageFormat;
 import java.nio.ByteBuffer;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -14,10 +14,18 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 既保留车机原生那种细腻小圆角，又不把 draw call 拉高到几百条。
  */
 final class RoundRectCache {
-    // 每个 agent 包重新加载后静态计数会归零；用时间戳+随机数打散起始 ID，避免与系统或旧页纹理 ID 撞车导致串图
+    private static final int MAX_ENTRIES = 256;
     private static final AtomicInteger IDS = new AtomicInteger(
             100_000_000 + (int) ((System.nanoTime() ^ (long) (Math.random() * 1_000_000_000L)) % 800_000_000L));
-    private final Map<String, ImageDrawable> cache = new HashMap<String, ImageDrawable>();
+    // 原地刷新会不断产生新的进度条宽度键：用 LRU 限制缓存，淘汰时释放旧纹理，避免纹理无限增长
+    private final Map<String, ImageDrawable> cache = new LinkedHashMap<String, ImageDrawable>(MAX_ENTRIES, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, ImageDrawable> eldest) {
+            if (size() <= MAX_ENTRIES) return false;
+            try { if (eldest.getValue() != null) eldest.getValue().dispose(); } catch (Throwable ignored) {}
+            return true;
+        }
+    };
     private DrawableManager manager;
 
     void draw(DrawableManager dm, int x, int y, int w, int h, int radius, int cr, int cg, int cb) throws Exception {
@@ -92,7 +100,6 @@ final class RoundRectCache {
                             boolean on = false;
                             double d2 = qx * qx + qy * qy;
                             if (d2 <= rOut * rOut && d2 >= rIn * rIn) {
-                                // 顶部留出约 50° 的开口
                                 if (!(qy < 0 && Math.abs(qx) < 0.46 * (-qy))) on = true;
                             }
                             if (qy >= barTop && qy <= barBottom) {

@@ -49,11 +49,36 @@ public final class DvrAgent {
         public String getAppName() { return APP; }
         public String getAppInstanceName() { return APP; }
     };
-    private static final ScheduledExecutorService WORKERS = Executors.newScheduledThreadPool(1, r -> {
-        Thread t = new Thread(r, "DvrPanel");
-        t.setDaemon(true);
-        return t;
-    });
+    // 热加载后新版类加载器会重新执行静态初始化；线程池统一放到 JVM 级 Properties 里复用，避免每次热更新都留下旧线程和旧类加载器
+    static ScheduledExecutorService sharedScheduled(String key, String threadName) {
+        synchronized (System.getProperties()) {
+            Object existing = System.getProperties().get(key);
+            if (existing instanceof ScheduledExecutorService) return (ScheduledExecutorService) existing;
+            ScheduledExecutorService ex = Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, threadName);
+                t.setDaemon(true);
+                return t;
+            });
+            System.getProperties().put(key, ex);
+            return ex;
+        }
+    }
+
+    static java.util.concurrent.ExecutorService sharedSingle(String key, String threadName) {
+        synchronized (System.getProperties()) {
+            Object existing = System.getProperties().get(key);
+            if (existing instanceof java.util.concurrent.ExecutorService) return (java.util.concurrent.ExecutorService) existing;
+            java.util.concurrent.ExecutorService ex = Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, threadName);
+                t.setDaemon(true);
+                return t;
+            });
+            System.getProperties().put(key, ex);
+            return ex;
+        }
+    }
+
+    private static final ScheduledExecutorService WORKERS = sharedScheduled("dvr.agent.worker", "DvrPanel");
     private static ContentInformationObject entry;
     private static final Object LOG_LOCK = new Object();
     private static DvrPage page;
@@ -140,34 +165,46 @@ public final class DvrAgent {
     }
 
     /** 监听系统主页/菜单硬键：即使触摸层拦截不到物理按键，也能在按下时收起覆盖页。 */
+    private static final String HOME_ACTION_PROP = "dvr.homeCloseAction";
+    private static final String HOME_LISTENER_PROP = "dvr.homeListenerInstalled";
+
     private static void startHomeKeyListener() {
+        System.getProperties().put(HOME_ACTION_PROP, (Runnable) () -> {
+            if (page != null) {
+                try { page.close(); } catch (Throwable error) { log("HOMEKEY_CLOSE_ERROR " + error); }
+                page = null;
+            }
+        });
         if (homeKeyListener != null) return;
+        if ("1".equals(System.getProperties().get(HOME_LISTENER_PROP))) return;
         try {
             ASLSystemAPI api = ASLSystemFactory.getSystemApi();
             if (api == null) { log("HOMEKEY_API_NULL"); return; }
             KeyAdapter listener = new KeyAdapter() {
-                public void onPressed(int key) { onSystemKey(key, "pressed"); }
-                public void onLongPressed(int key) { onSystemKey(key, "long"); }
+                public void onPressed(int key) { dispatchHomeKey(key, "pressed"); }
+                public void onLongPressed(int key) { dispatchHomeKey(key, "long"); }
             };
             api.addKeyListener(KeyListener.KEY_HOME, listener);
             api.addKeyListener(KeyListener.KEY_MENU, listener);
             api.addKeyListener(KeyListener.KEY_PREVIOUS, listener);
             homeKeyListener = listener;
+            System.getProperties().put(HOME_LISTENER_PROP, "1");
             log("HOMEKEY_REGISTERED");
         } catch (Throwable error) {
             log("HOMEKEY_INIT_ERROR " + error);
         }
     }
 
-    private static void onSystemKey(int key, String action) {
-        if (page == null) return;
-        log("SYSTEM_KEY " + action + " key=" + key);
+    private static void dispatchHomeKey(int key, String action) {
         try {
+            Object r = System.getProperties().get(HOME_ACTION_PROP);
+            if (!(r instanceof Runnable)) return;
+            log("SYSTEM_KEY " + action + " key=" + key);
             later(() -> {
-                if (page != null) {
-                    try { page.close(); } catch (Throwable error) { log("HOMEKEY_CLOSE_ERROR " + error); }
-                    page = null;
-                }
+                try {
+                    Object latest = System.getProperties().get(HOME_ACTION_PROP);
+                    if (latest instanceof Runnable) ((Runnable) latest).run();
+                } catch (Throwable error) { log("HOMEKEY_CLOSE_ERROR " + error); }
             });
         } catch (Throwable error) {
             log("HOMEKEY_POST_ERROR " + error);
@@ -275,11 +312,24 @@ public final class DvrAgent {
         try {
             Container st = stage();
             boolean changed = false;
-            for (WidgetModel w : st.getChildren()) {
-                String n = w == null ? null : w.get_name();
-                if (n != null && n.startsWith("PluginManager.")) { w.set_visible(false); changed = true; }
+            // 原生插件页实际挂在 Screen 根容器下（stage.getScreen()），也要覆盖检查，避免旧页只是被盖住却仍可见/继续轮询
+            Container root = (Container) st.getScreen();
+            if (root != null && root != st && root.getChildren() != null) {
+                for (WidgetModel w : root.getChildren()) {
+                    String n = w == null ? null : w.get_name();
+                    if (n != null && n.startsWith("PluginManager.")) { w.set_visible(false); changed = true; }
+                }
             }
-            if (changed) st.repaint();
+            if (st.getChildren() != null) {
+                for (WidgetModel w : st.getChildren()) {
+                    String n = w == null ? null : w.get_name();
+                    if (n != null && n.startsWith("PluginManager.")) { w.set_visible(false); changed = true; }
+                }
+            }
+            if (changed) {
+                if (root != null && root != st) root.repaint();
+                st.repaint();
+            }
         } catch (Throwable error) {
             log("HIDE_OTHER_ERR " + error);
         }

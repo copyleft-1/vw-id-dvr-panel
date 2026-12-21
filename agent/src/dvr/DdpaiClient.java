@@ -147,6 +147,27 @@ final class DdpaiClient implements DvrAdapter {
             + "  echo \"STATE=${st:-DOWN}\"; exit 0 ;;\n"
             + "esac\n";
 
+    private static void terminate(Process p) {
+        if (p == null) return;
+        try { p.destroy(); } catch (Throwable ignored) {}
+        try {
+            if (!p.waitFor(300, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                try { p.destroyForcibly(); } catch (Throwable ignored) {}
+                try { p.waitFor(300, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (Throwable ignored) {}
+            }
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            try { p.destroyForcibly(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void runShellQuiet(String cmd) {
+        try {
+            Process p = new ProcessBuilder("/bin/sh", "-c", cmd).start();
+            terminate(p);
+        } catch (Throwable ignored) {}
+    }
+
     /** RTSP 实时流：OMX 硬解直出 BGRx，硬件缩放到 1152x648 后再转 RGBA，30fps 低延迟进 HMI。 */
     static final class LiveStreamImpl implements DvrAdapter.LiveStream {
         static final String URL = "rtsp://" + HOST + ":554/liveRTSP/av4";
@@ -157,6 +178,7 @@ final class DdpaiClient implements DvrAdapter {
         private volatile boolean running;
         private int generation;
         private Process process;
+        private volatile InputStream readerIn;
         private Thread reader;
 
         public synchronized boolean start(final DvrAdapter.LiveStream.Sink sink) {
@@ -176,6 +198,7 @@ final class DdpaiClient implements DvrAdapter {
                 pb.redirectError(new File("/tmp/dvr_live_gst.log"));
                 process = pb.start();
                 final InputStream in = process.getInputStream();
+                readerIn = in;
                 reader = new Thread(() -> {
                     DvrAgent.log("LIVE_GST_START " + URL);
                     byte[][] pool = new byte[][]{new byte[bytes], new byte[bytes], new byte[bytes]};
@@ -218,9 +241,10 @@ final class DdpaiClient implements DvrAdapter {
             running = false;
             Process p = process;
             process = null;
-            if (p != null) {
-                try { p.destroy(); } catch (Throwable ignored) {}
-            }
+            InputStream in = readerIn;
+            readerIn = null;
+            try { if (in != null) in.close(); } catch (Throwable ignored) {}
+            terminate(p);
             if (was) DvrAgent.log("LIVE_GST_STOP");
         }
 
@@ -288,7 +312,7 @@ final class DdpaiClient implements DvrAdapter {
             reader.setDaemon(true);
             reader.start();
             if (!p.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                p.destroy();
+                terminate(p);
                 return "TIMEOUT " + out.toString().trim();
             }
             reader.join(1000);
@@ -593,7 +617,7 @@ final class DdpaiClient implements DvrAdapter {
                     Process p = null;
                     try {
                         p = launch(url, pf, mode);
-                        if (!running || generation != myGen) { try { p.destroy(); } catch (Throwable ignored) {} break; }
+                        if (!running || generation != myGen) { terminate(p); break; }
                         process = p;
                         DvrAgent.log("PLAY_GST_START_" + mode + " " + url);
                         byte[] a = new byte[bytes], b = new byte[bytes];
@@ -659,7 +683,7 @@ final class DdpaiClient implements DvrAdapter {
                         }
                         break;
                     } finally {
-                        if (p != null) { try { p.destroy(); } catch (Throwable ignored) {} }
+                        terminate(p);
                     }
                 }
                 if (generation == myGen && running) {
@@ -707,7 +731,7 @@ final class DdpaiClient implements DvrAdapter {
             String pf = pidFile;
             if (pf == null) return;
             try {
-                new ProcessBuilder("/bin/sh", "-c", "kill -" + (pause ? "STOP" : "CONT") + " $(cat " + pf + ") 2>/dev/null").start();
+                runShellQuiet("kill -" + (pause ? "STOP" : "CONT") + " $(cat " + pf + ") 2>/dev/null");
                 DvrAgent.log("PLAY_GST_" + (pause ? "PAUSE" : "RESUME"));
             } catch (Throwable error) {
                 DvrAgent.log("PLAY_GST_PAUSE_ERR " + error);
@@ -722,14 +746,12 @@ final class DdpaiClient implements DvrAdapter {
                 paused = false;
                 String pf = pidFile;
                 if (pf != null) {
-                    try { new ProcessBuilder("/bin/sh", "-c", "kill -CONT $(cat " + pf + ") 2>/dev/null").start(); } catch (Throwable ignored) {}
+                    runShellQuiet("kill -CONT $(cat " + pf + ") 2>/dev/null");
                 }
             }
             Process p = process;
             process = null;
-            if (p != null) {
-                try { p.destroy(); } catch (Throwable ignored) {}
-            }
+            terminate(p);
             String pf = pidFile;
             pidFile = null;
             if (pf != null) {

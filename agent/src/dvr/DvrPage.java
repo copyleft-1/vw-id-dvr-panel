@@ -61,51 +61,38 @@ final class DvrPage {
     private static final String FONT = "VWTextCarUI-Regular.ttf";
     private static final String FONT_BOLD = "VWTextCarUI-Bold.ttf";
     private static final String FONT_HEAD = "VWHeadCarUI-Regular.ttf";
-    private static final ScheduledExecutorService TIMER = Executors.newScheduledThreadPool(1, r -> {
-        Thread t = new Thread(r, "DvrPanelTimer");
-        t.setDaemon(true);
-        return t;
-    });
-    private static final ExecutorService NET = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "DvrPanelNet");
-        t.setDaemon(true);
-        return t;
-    });
+    private static final ScheduledExecutorService TIMER = DvrAgent.sharedScheduled("dvr.page.timer", "DvrPanelTimer");
+    private static final ExecutorService NET = DvrAgent.sharedSingle("dvr.page.net", "DvrPanelNet");
 
     // 日间 / 夜间两套配色（直接对齐虚拟机原厂 HMI 实测色，主题强调色跟随氛围灯）
     private boolean day;
-    private Color bg() { return day ? color(229, 230, 233) : color(0, 0, 0); }
-    private Color card() { return day ? color(250, 250, 251) : color(18, 18, 18); }
-    private Color tile() { return day ? color(238, 240, 242) : color(42, 42, 42); }
-    private Color tileHi() { return day ? color(226, 228, 232) : color(52, 52, 52); }
-    private Color divider() { return day ? color(205, 207, 211) : color(32, 32, 32); }
-    private Color screenBg() { return day ? color(222, 224, 226) : color(10, 10, 10); }
-    private Color tileSubtle() { return day ? color(236, 237, 239) : color(26, 26, 26); }
-    private Color borderLine() { return day ? color(199, 201, 205) : color(43, 43, 43); }
+    private Color bg() { return day ? color(242, 242, 242) : color(0, 0, 0); }
+    private Color card() { return day ? color(255, 255, 255) : color(18, 18, 18); }
+    private Color tile() { return day ? color(231, 235, 241) : color(42, 42, 42); }
+    private Color tileHi() { return day ? color(211, 218, 228) : color(52, 52, 52); }
+    private Color screenBg() { return day ? color(216, 221, 229) : color(10, 10, 10); }
     private Color overlayBg() { return color(18, 20, 24); }
     private Color fg() { return day ? color(20, 22, 26) : color(242, 242, 242); }
-    private Color muted() { return day ? color(66, 69, 75) : color(160, 160, 164); }
-    private Color muted2() { return day ? color(104, 108, 116) : color(108, 108, 112); }
-    private Color red() { return color(255, 81, 72); }
-    private Color green() { return day ? color(30, 140, 82) : color(53, 194, 122); }
-    private Color track() { return day ? color(202, 205, 211) : color(42, 42, 42); }
+    private Color muted() { return day ? color(58, 63, 72) : color(160, 160, 164); }
+    private Color muted2() { return day ? color(92, 99, 111) : color(108, 108, 112); }
+    private Color red() { return day ? color(190, 36, 28) : color(255, 81, 72); }
+    private Color green() { return day ? color(22, 126, 76) : color(53, 194, 122); }
+    private Color track() { return day ? color(194, 200, 210) : color(42, 42, 42); }
     private Color light() { return color(245, 247, 250); }
-    private Color statusCard() { return color(21, 29, 47); }
-    private Color statusSub() { return color(140, 152, 172); }
-    private Color glassBtn() { return color(62, 76, 102); }
 
     private static final int FALLBACK_ACCENT = 0xC89500;
     private int accentRgb = FALLBACK_ACCENT;
     private SkinInformationReceiver themeReceiver;
 
     private Color accent() { return color((accentRgb >> 16) & 255, (accentRgb >> 8) & 255, accentRgb & 255); }
-    private Color railBg() { return day ? color(246, 247, 248) : color(18, 18, 18); }
-    private Color accentSoft() { return colorHex(blendHex(accentRgb, day ? 0xEAEAEC : 0x0E0E0E, 0.82)); }
-    private Color railEdge() { return day ? color(200, 201, 204) : color(8, 8, 8); }
-    private Color railHighlight() { return day ? color(246, 246, 248) : color(20, 20, 20); }
+    private Color railBg() { return day ? color(247, 247, 247) : color(18, 18, 18); }
+    private Color railStrip() { return day ? color(242, 242, 242) : color(0, 0, 0); }
+    private Color railEdge() { return day ? color(196, 202, 212) : color(8, 8, 8); }
+    private Color railHighlight() { return day ? color(255, 255, 255) : color(20, 20, 20); }
     private Color accentDark() {
-        return colorHex(blendHex(accentRgb, 0x000000, 0.28));
+        return colorHex(blendHex(accentRgb, 0x000000, day ? 0.36 : 0.28));
     }
+    private Color cardBorder() { return day ? color(208, 214, 224) : color(18, 18, 18); }
     private Color colorHex(int rgb) {
         return color((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
     }
@@ -124,7 +111,7 @@ final class DvrPage {
 
     private static final int RAIL_CURVE_R = 16;
     private static final int RAIL_LINE_X = 10;
-    private static final int RAIL_SHADOW_FADE = 24;
+    private static final int RAIL_SHADOW_FADE = 10;
     private static final int RAIL_SHADOW_W = RAIL_LINE_X + RAIL_CURVE_R + 2;
 
     /**
@@ -132,7 +119,8 @@ final class DvrPage {
      * 阴影以 24px 宽度从边线向左平滑变淡；选中块伸到 x=0，阴影沿着圆角弧度同步转弯。
      */
     private void addRoundedShadowBitmap(int x, int y, int w, int h, double maxA,
-                                        boolean roundTop, boolean roundBottom) {
+                                        boolean roundTop, boolean roundBottom,
+                                        double floor, double power) {
         if (h <= 0 || w <= 0) return;
         byte[] px = new byte[w * h * 4];
         for (int yy = 0; yy < h; yy++) {
@@ -151,9 +139,8 @@ final class DvrPage {
                 double d = xb - cx;
                 if (d <= 0.0 || d > RAIL_SHADOW_FADE) continue;
                 double u = 1.0 - d / RAIL_SHADOW_FADE;
-                double strength = maxA * (0.12 + 0.88 * u);
-                if (d < 1.3) strength *= 1.10;
-                int a = (int) Math.round(255.0 * Math.max(0.0, Math.min(0.94, strength)));
+                double strength = maxA * (floor + (1.0 - floor) * Math.pow(u, power));
+                int a = (int) Math.round(255.0 * Math.max(0.0, Math.min(0.88, strength)));
                 if (a <= 0) continue;
                 int p = (yy * w + xx) * 4;
                 px[p] = 0; px[p + 1] = 0; px[p + 2] = 0; px[p + 3] = (byte) a;
@@ -165,19 +152,49 @@ final class DvrPage {
         // 选中块：面状主题色轻微渐变；左侧 24px 渐淡内阴影；下方弧形漫反射光晕（中间实、两侧弱且平滑收拢）
         int top = blendHex(accentRgb, day ? 0xFFFFFF : 0xE8E8E8, day ? 0.12 : 0.10);
         int bottom = blendHex(accentRgb, 0x000000, day ? 0.10 : 0.08);
-        int cols = 8, rows = 8;
-        for (int c = 0; c < cols; c++) {
-            int x0 = x + w * c / cols;
-            int x1 = x + w * (c + 1) / cols;
-            double hx = cols <= 1 ? 0 : c / (double) (cols - 1);
-            int leftCol = blendHex(top, 0x000000, 0.05 * hx);
-            int rightCol = blendHex(bottom, 0x000000, 0.05 * hx);
-            for (int r = 0; r < rows; r++) {
-                int y0 = y + h * r / rows;
-                int y1 = y + h * (r + 1) / rows;
-                double vy = rows <= 1 ? 0 : r / (double) (rows - 1);
-                addRR(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0), 0,
-                        colorHex(blendHex(leftCol, rightCol, vy)));
+        if (day) {
+            // 原厂白天选中块：阴影线左侧 10px 深色窄条；右侧 130px 自左上向右下衰减的白色高光，右下角自然收暗
+            int aR = (accentRgb >> 16) & 255, aG = (accentRgb >> 8) & 255, aB = accentRgb & 255;
+            byte[] tile = new byte[w * h * 4];
+            int leftW = Math.min(RAIL_LINE_X, w);
+            int rightW = Math.max(1, w - leftW);
+            for (int yy = 0; yy < h; yy++) {
+                double v = h <= 1 ? 0 : yy / (double) (h - 1);
+                for (int xx = 0; xx < w; xx++) {
+                    double p, q;
+                    if (xx < leftW) {
+                        double u = leftW <= 1 ? 0 : xx / (double) (leftW - 1);
+                        p = 0.13 - 0.03 * u;
+                        q = 0.17 + 0.14 * u;
+                    } else {
+                        double u = rightW <= 1 ? 0 : (xx - leftW) / (double) (rightW - 1);
+                        p = Math.max(0.14, 0.36 - 0.11 * u - 0.13 * Math.pow(v, 0.65));
+                        q = 0.08 * v * (1.0 - 0.2 * u);
+                    }
+                    double f = 1.0 - q;
+                    int idx = (yy * w + xx) * 4;
+                    tile[idx] = (byte) Math.max(0, Math.min(255, Math.round((aR * (1.0 - p) + 255.0 * p) * f)));
+                    tile[idx + 1] = (byte) Math.max(0, Math.min(255, Math.round((aG * (1.0 - p) + 255.0 * p) * f)));
+                    tile[idx + 2] = (byte) Math.max(0, Math.min(255, Math.round((aB * (1.0 - p) + 255.0 * p) * f)));
+                    tile[idx + 3] = (byte) 255;
+                }
+            }
+            shapes.add(new Shape(x, y, w, h, w, h, tile));
+        } else {
+            int cols = 8, rows = 8;
+            for (int c = 0; c < cols; c++) {
+                int x0 = x + w * c / cols;
+                int x1 = x + w * (c + 1) / cols;
+                double hx = cols <= 1 ? 0 : c / (double) (cols - 1);
+                int leftCol = blendHex(top, 0x000000, 0.05 * hx);
+                int rightCol = blendHex(bottom, 0x000000, 0.05 * hx);
+                for (int r = 0; r < rows; r++) {
+                    int y0 = y + h * r / rows;
+                    int y1 = y + h * (r + 1) / rows;
+                    double vy = rows <= 1 ? 0 : r / (double) (rows - 1);
+                    addRR(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0), 0,
+                            colorHex(blendHex(leftCol, rightCol, vy)));
+                }
             }
         }
         // 下方柔光光晕：锥形漫反射，中间最强、两侧平滑衰减到 0，随向下距离自然内收成弧形，不留生硬切边
@@ -199,21 +216,43 @@ final class DvrPage {
             }
         }
         shapes.add(new Shape(x, y + h, w, glowH, w, glowH, px));
-        // 背景通高竖线穿过光晕区域时保持连续
-        addRailLineShadow(y + h, glowH);
-        // 左侧内阴影：阴影右边界带圆角，阴影沿着边线弧度同步转弯
-        addRoundedShadowBitmap(x, y, RAIL_SHADOW_W, h, day ? 0.31 : 0.34, y == 0, y + h >= H);
+        if (!day) {
+            // 夜间：分界线右侧叠一层半透明白提浅，左侧 10px 保留内阴影
+            int lw = Math.max(0, w - RAIL_LINE_X), lh = h;
+            if (lw > 0) {
+                byte[] light = new byte[lw * lh * 4];
+                int la = (int) Math.round(255.0 * 0.06);
+                for (int p = 0; p < light.length; p += 4) {
+                    light[p] = (byte) 255; light[p + 1] = (byte) 255; light[p + 2] = (byte) 255; light[p + 3] = (byte) la;
+                }
+                shapes.add(new Shape(x + RAIL_LINE_X, y, lw, lh, lw, lh, light));
+            }
+            addRoundedShadowBitmap(x, y, RAIL_SHADOW_W, h, 0.44, false, false, 0.0, 2.4);
+        }
     }
 
-    /** 整个左侧标签栏通高的内阴影：右边界带上下小圆角（R=16），阴影向左渐淡并跟随圆角弧度。 */
+    /** 整个左侧标签栏通高的内阴影：从阴影线向系统常驻区贯穿整段窄条平滑渐淡到 0，浑然一体。 */
     private void addRailLineShadow(int sy, int sh) {
         boolean full = (sy == 0 && sh >= H);
-        double maxA = day ? 0.125 : 0.185;
-        addRoundedShadowBitmap(0, sy, RAIL_SHADOW_W, sh, maxA, full, full);
+        double maxA = day ? 0.112 : 0.26;
+        double power = day ? 1.65 : 1.9;
+        addRoundedShadowBitmap(0, sy, RAIL_SHADOW_W, sh, maxA, full, full, 0.0, power);
+    }
+    /** 左侧菜单栏底色：左侧上下圆角，右侧贴内容区保持直角。 */
+    private void addRailBg() {
+        int x = RAIL_LINE_X, y = 0, w = NAV_W - RAIL_LINE_X, h = H, r = RAIL_CURVE_R;
+        addRR(x, y, w, h, r, railBg());
+        addRR(x + w - r, y, r, r, 0, railBg());
+        addRR(x + w - r, y + h - r, r, r, 0, railBg());
     }
     private void addCardBox(int x, int y, int w, int h, int r) {
-        // 原厂设计语汇：纯色面与留白分层，不用描边切割卡片
-        addRR(x, y, w, h, r, card());
+        // 日间白色面 + 浅描边，和 242 系统底色拉开边界；夜间保持原来的无描边深色卡
+        if (day) {
+            addRR(x, y, w, h, r, cardBorder());
+            addRR(x + 1, y + 1, w - 2, h - 2, Math.max(0, r - 1), card());
+        } else {
+            addRR(x, y, w, h, r, card());
+        }
     }
 
     private void addTileBox(int x, int y, int w, int h, int r) {
@@ -222,7 +261,7 @@ final class DvrPage {
 
     private Color accentFg() {
         double lum = 0.299 * ((accentRgb >> 16) & 255) + 0.587 * ((accentRgb >> 8) & 255) + 0.114 * (accentRgb & 255);
-        return lum > 150 ? color(16, 16, 16) : color(250, 250, 250);
+        return lum > (day ? 105 : 150) ? color(16, 18, 22) : color(250, 250, 250);
     }
 
     private final Container stage;
@@ -236,8 +275,12 @@ final class DvrPage {
     private final List<WidgetModel> children = new ArrayList<>();
     private final List<Shape> shapes = new ArrayList<>();
     private volatile boolean closed;
+    // 页面级圆角纹理缓存：各绘制层和多次 rebuild 共用，避免重复生成纹理；close 时统一释放
+    private final RoundRectCache pageRoundCache = new RoundRectCache();
+    RoundRectCache roundCache() { return pageRoundCache; }
     private java.util.concurrent.ScheduledFuture<?> maintenance;
-    private boolean attached;
+    private volatile boolean attached;
+    private boolean hiddenPaused;
     private TextArea recTimeLabel;
 
     // 状态
@@ -245,12 +288,13 @@ final class DvrPage {
     private int category = 0;         // 0 普通录像 1 紧急录像 2 照片
     private int page = 0;
     private boolean sortNewest = true;
-    private boolean selecting;
-    private final Set<String> selected = new HashSet<>();
-    private boolean connected;
-    private boolean connecting;
+    private volatile boolean connected;
+    private volatile boolean connecting;
+    private volatile int connGen;
     private int recSeconds;
-    private int recGen;
+    private volatile int recGen;
+    private volatile int playGen;
+    private volatile int photoGen;
     private int playerIndex = -1;
     private boolean playing;
     private int playPercent;
@@ -281,8 +325,6 @@ final class DvrPage {
     private int playTotalSec = 60;
     private int lastClockSec = -1;
     private String lastClockText = "";
-    private int playGen;
-    private int photoGen;
     private TextArea playClockLabel;
     private TextArea playLoadingLabel;
     private String overlayChoiceKey;
@@ -290,7 +332,6 @@ final class DvrPage {
     private static final String UI_CONF_PATH = "/data/dvr-panel-agent/dvr-page.conf";
     private boolean autoConnect;
     private String connError = "";
-    private int connGen;
     private int hbFails;
     private String deviceModel = dvr.defaultModel();
     private String deviceVersion = "";
@@ -311,6 +352,7 @@ final class DvrPage {
     private volatile int liveFrameW = dvr.liveWidth();
     private volatile int liveFrameH = dvr.liveHeight();
     private boolean liveFrameShown;
+    private boolean liveOverlayDismissed;
     private final Object liveLock = new Object();
     private long liveFrameSeq;
     private long livePaintSeq;
@@ -324,23 +366,10 @@ final class DvrPage {
     private int actionGen;
     private int livePaints;
     private long liveLastPaintLog;
-    private static final AtomicLong LIVE_IMAGE_ID = new AtomicLong(31_000_000L);
+    private static final AtomicLong LIVE_IMAGE_ID = new AtomicLong(1_100_000_000L
+            + (Math.abs(System.nanoTime() ^ (long) (Math.random() * 1_000_000_000L)) % 600_000_000L));
 
     // 演示数据
-    private static final String[] NORMAL = {
-        "20261217153012.MP4", "20261217152512.MP4", "20261217152012.MP4", "20261217151512.MP4",
-        "20261217151012.MP4", "20261217150512.MP4", "20261217150012.MP4", "20261217145512.MP4",
-        "20261217145012.MP4", "20261217144512.MP4", "20261217144012.MP4", "20261217143512.MP4",
-        "20261216183010.MP4", "20261216182510.MP4", "20261216182010.MP4", "20261216181510.MP4"
-    };
-    private static final String[] EVENT = {
-        "20261217141233.MP4", "20261217133002.MP4", "20261217110245.MP4",
-        "20261216194530.MP4", "20261216181211.MP4", "20261216090244.MP4"
-    };
-    private static final String[] PHOTO = {
-        "20261217160122.JPG", "20261217151801.JPG", "20261217142010.JPG", "20261217135530.JPG",
-        "20261217120505.JPG", "20261216175022.JPG", "20261216162041.JPG", "20261216110104.JPG"
-    };
 
     private DvrPage(Container stage) {
         this.day = isSystemDayMode();
@@ -391,6 +420,21 @@ final class DvrPage {
                     if (closed || !attached) return;
                     // 页面被新版 agent 热更新摘掉后，旧页面的定时器自行关闭退出
                     if (!isAttached()) { close(); return; }
+                    boolean visible = true;
+                    try { visible = view.is_visible(); } catch (Throwable ignored) {}
+                    if (!visible) {
+                        if (!hiddenPaused) {
+                            hiddenPaused = true;
+                            if (liveStream != null && liveStream.isRunning()) stopLiveStream();
+                            DvrAgent.log("DVR_HIDDEN_PAUSE");
+                        }
+                        return;
+                    }
+                    if (hiddenPaused) {
+                        hiddenPaused = false;
+                        if (connected && tab == 0) startLiveStream();
+                        DvrAgent.log("DVR_HIDDEN_RESUME");
+                    }
                     if (refreshAccent()) rebuild();
                 } catch (Throwable ignored) {}
             });
@@ -417,7 +461,6 @@ final class DvrPage {
         public void init() {}
         public void deInit() {
             try { if (rect != null) rect.dispose(); } catch (Throwable ignored) {}
-            if (roundCache != null) roundCache.clear();
             rect = null;
             roundCache = null;
         }
@@ -435,7 +478,8 @@ final class DvrPage {
                 rect.setColor(systemDay ? new Color4b(242, 242, 242, 255) : new Color4b(0, 0, 0, 255));
                 rect.set(0, 0, w.get_width(), w.get_height());
                 rect.draw();
-                if (roundCache == null) roundCache = new RoundRectCache();
+                if (roundCache == null && page != null) roundCache = page.roundCache();
+                if (roundCache == null) return;
                 try { g3d.setBlendingEnabled(true); } catch (Throwable ignored) {}
                 int dot = 11, gapX = 6, gapY = 6, cols = 4, rows = 2;
                 int totalW = cols * dot + (cols - 1) * gapX;
@@ -676,6 +720,11 @@ final class DvrPage {
             view.set_visible(true);
             if (dockHome != null) dockHome.set_visible(true);
             ensureOnTop();
+            if (hiddenPaused) {
+                hiddenPaused = false;
+                if (connected && tab == 0) startLiveStream();
+                DvrAgent.log("DVR_HIDDEN_RESUME");
+            }
             view.invalidate();
         } catch (Throwable error) {
             DvrAgent.log("DVR_RESUME_ERR " + error);
@@ -734,6 +783,7 @@ final class DvrPage {
                 dockHome = null;
             }
             view.deInit();
+            try { pageRoundCache.clear(); } catch (Throwable ignored) {}
             children.clear();
             shapes.clear();
             long c3 = System.nanoTime();
@@ -913,13 +963,10 @@ final class DvrPage {
     private static final int NAV_W = 140;
 
     private void buildSidebar(int active) {
-        // 侧栏按原厂：左缘落在阴影线 x=10，左上/左下小圆角 R=16，右侧 1px 分界线
-        int railR = RAIL_CURVE_R;
-        addRR(RAIL_LINE_X + railR, 0, NAV_W - RAIL_LINE_X - railR, H, 0, railBg());
-        addRR(RAIL_LINE_X, railR, NAV_W - RAIL_LINE_X, H - 2 * railR, 0, railBg());
-        addCircle(RAIL_LINE_X + railR, railR, railR, railBg());
-        addCircle(RAIL_LINE_X + railR, H - railR, railR, railBg());
-        addRR(NAV_W - 1, 0, 1, H, 0, day ? color(212, 213, 216) : railEdge());
+        // 侧栏：阴影线左侧窄条保持系统常驻区底色，栏体左侧上下圆角、右侧贴内容区为直角
+        addRR(0, 0, RAIL_LINE_X, H, 0, railStrip());
+        addRailBg();
+        if (!day) addRR(NAV_W - 1, 0, 1, H, 0, railEdge());
         addRailLineShadow(0, H);
 
         String[] names = { "实时画面", "我的文件", "设置" };
@@ -957,15 +1004,6 @@ final class DvrPage {
         shapes.add(new Shape(2, cx - box / 2, cy - box / 2, box, box, R, col));
     }
 
-    private void buildHeader() {
-        int hx = NAV_W + 28, hy = 18;
-        String title = tab == 0 ? "实时画面" : (tab == 1 ? "我的文件" : "设置");
-        label("PageTitle", title, hx, hy, 520, 52, 34, fg(), 0, 1, FONT_BOLD);
-        int ew = 106, eh = 48, ex = W - 36 - ew, ey = 20;
-        addRR(ex, ey, ew, eh, eh / 2, day ? color(224, 226, 230) : color(46, 46, 50));
-        addClickable("TopClose", "退出", ex, ey, ew, eh, 21, day ? fg() : color(222, 224, 228), 1, this::close, FONT_BOLD);
-    }
-
     private void drawSidebarIcon(int kind, int cx, int cy, Color col, Color bgCol) {
         if (kind == 0) {
             // 摄像机：干净的空心机身 + 镜头环 + 取景块
@@ -998,7 +1036,7 @@ final class DvrPage {
     private void switchTab(int idx) {
         if (tab == idx && playerIndex < 0 && overlayChoiceKey == null) return;
         tab = idx;
-        selecting = false;
+
         overlayChoiceKey = null;
         if (playerIndex >= 0) {
             stopPlayback();
@@ -1033,20 +1071,22 @@ final class DvrPage {
         addVideoLayer(0, 0, W, H, true);
         addShapeLayer(shapes.size());
         if (connected) {
-            addRR(24, 22, 190, 44, 22, overlayBg());
+            Color livePillBg = day ? color(245, 247, 250) : overlayBg();
+            Color livePillFg = day ? color(28, 30, 34) : light();
+            addRR(24, 22, 190, 44, 22, livePillBg);
             addCircle(48, 44, 6, red());
             String rec = String.format("REC  %02d:%02d", recSeconds / 60, recSeconds % 60);
-            recTimeLabel = label("RecTime", rec, 64, 22, 142, 44, 18, light(), 0, 1, FONT_BOLD);
+            recTimeLabel = label("RecTime", rec, 64, 22, 142, 44, 18, livePillFg, 0, 1, FONT_BOLD);
         }
-        if (!liveFrameShown) {
+        if (!liveFrameShown && !liveOverlayDismissed) {
             Color idleFg = day ? color(32, 32, 36) : light();
             Color idleSub = day ? color(86, 90, 98) : color(160, 172, 190);
             liveOverlayLabels.add((WidgetModel) label("LiveTitle", "记录仪已连接", 0, H / 2 - 54, W, 50, 34, idleFg, 1, 1, FONT_BOLD));
             liveOverlayLabels.add((WidgetModel) label("LiveHint", "正在启动实时画面…", 0, H / 2 + 4, W, 34, 20, idleSub, 1));
         }
         int fsW = 150, fsH = 54, fsX = W - 28 - fsW, fsY = H - 84;
-        addRR(fsX, fsY, fsW, fsH, 27, accent());
-        addClickable("LiveFullscreenExit", "退出全屏", fsX, fsY, fsW, fsH, 19, accentFg(), 1, () -> {
+        addRR(fsX, fsY, fsW, fsH, 27, day ? color(245, 247, 250) : overlayBg());
+        addClickable("LiveFullscreenExit", "退出全屏", fsX, fsY, fsW, fsH, 19, day ? color(28, 30, 34) : light(), 1, () -> {
             liveFullscreen = false;
             rebuild();
         }, FONT_BOLD);
@@ -1063,30 +1103,34 @@ final class DvrPage {
         addShapeLayer(shapes.size()); // 视频之上的胶囊/按钮，避免被实时画面盖住
 
         // 左上角状态胶囊（仅已连接显示 REC；连接中不再单独放左上角胶囊）
+        // 实时画面同一套浮层控件：日间统一白底深字，夜间统一深色底浅字
+        Color livePillBg = day ? color(245, 247, 250) : overlayBg();
+        Color livePillFg = day ? color(28, 30, 34) : light();
         if (connected) {
-            addRR(X + 24, Y + 22, 190, 44, 22, overlayBg());
+            addRR(X + 24, Y + 22, 190, 44, 22, livePillBg);
             addCircle(X + 50, Y + 44, 6, red());
             String rec = String.format("REC  %02d:%02d", recSeconds / 60, recSeconds % 60);
-            recTimeLabel = label("RecTime", rec, X + 66, Y + 22, 138, 44, 18, light(), 0, 1, FONT_BOLD);
+            recTimeLabel = label("RecTime", rec, X + 66, Y + 22, 138, 44, 18, livePillFg, 0, 1, FONT_BOLD);
         }
 
         // 右上角保留全屏放到右下大按钮，左边 REC 下方放大“断开”，避免误触也更好点
         if (connected) {
             int fsW = 150, fsH = 54, fsX = X + VW - 24 - fsW, fsY = Y + VH - 24 - fsH;
-            addRR(fsX, fsY, fsW, fsH, 27, accent());
-            addClickable("LiveFullscreen", "全屏", fsX, fsY, fsW, fsH, 20, accentFg(), 1, () -> {
+            addRR(fsX, fsY, fsW, fsH, 27, livePillBg);
+            addClickable("LiveFullscreen", "全屏", fsX, fsY, fsW, fsH, 20, livePillFg, 1, () -> {
                 liveFullscreen = true;
                 rebuild();
             }, FONT_BOLD);
-            int dsW = 140, dsH = 48, dsX = X + 24, dsY = Y + 78;
-            addRR(dsX, dsY, dsW, dsH, 24, overlayBg());
-            addClickable("LiveDisconnect", "断开", dsX, dsY, dsW, dsH, 20, light(), 1, this::stopPreview, FONT_BOLD);
+            // 断开：视觉胶囊与 REC / 全屏同款同尺寸，热区向外扩一圈，既协调又好点
+            int dsW = 150, dsH = 54, dsX = X + 24, dsY = Y + 102;
+            addRR(dsX, dsY, dsW, dsH, 27, livePillBg);
+            addClickable("LiveDisconnect", "断开", dsX, dsY, dsW, dsH, 20, livePillFg, 1, this::stopPreview, FONT_BOLD, 25, 14, 18);
         }
 
         // 中央状态区：未连接 / 连接中+取消 / 失败+重新连接 都集中在这里分行显示
         int cy = Y + VH / 2;
         if (connected) {
-            if (!liveFrameShown) {
+            if (!liveFrameShown && !liveOverlayDismissed) {
                 liveOverlayLabels.add((WidgetModel) label("LiveTitle", "记录仪已连接", X, cy - 54, VW, 50, 34, idleFg, 1, 1, FONT_BOLD));
                 liveOverlayLabels.add((WidgetModel) label("LiveHint", "正在启动实时画面…", X, cy + 4, VW, 34, 20, sub, 1));
             }
@@ -1110,15 +1154,6 @@ final class DvrPage {
             label("IdleHint", "点击下方按钮连接", X, cy - 88, VW, 32, 20, sub, 1);
             addRR(bigX, bigY, bigW, bigH, 37, accent());
             addClickable("ConnectBig", "点击连接", bigX, bigY, bigW, bigH, 26, accentFg(), 1, this::startConnect, FONT_BOLD);
-        }
-
-        // 存储卡状态只在已连接时浮在实时画面上；未连接不重复提示
-        int sw = 440, sh = 52, sx = X + (VW - sw) / 2, sy = Y + VH - 72;
-        if (connected) {
-            boolean hasStore = sdCapacityKb > 0;
-            addCircle(sx + 28, sy + 26, 6, hasStore ? green() : color(120, 132, 150));
-            String storeText = hasStore ? ("存储卡 " + storageSummary() + " · 正常") : "存储卡 未检测到存储卡";
-            label("StoreText", storeText, sx + 44, sy, sw - 60, sh, 17, hasStore ? light() : sub, 0);
         }
     }
 
@@ -1173,6 +1208,10 @@ final class DvrPage {
             String wifi = dvr.wifiConnect();
             long tWifi = (System.nanoTime() - t0) / 1_000_000L;
             DvrAgent.log("DVR_WIFI_RESULT ms=" + tWifi + " " + wifi);
+            if (gen != connGen) {
+                dvr.wifiDisconnect();
+                return;
+            }
             DvrAdapter.Info info = null;
             if (wifi.startsWith("CONNECTED")) {
                 for (int attempt = 0; attempt < 3 && info == null; attempt++) {
@@ -1205,6 +1244,10 @@ final class DvrPage {
                 });
                 return;
             }
+            if (gen != connGen) {
+                dvr.wifiDisconnect();
+                return;
+            }
             // 先让界面进入“已连接”并立即起实时流，列表和设置并行在后台补上，不再串行等待
             final long readyMs = (System.nanoTime() - t0) / 1_000_000L;
             DvrAgent.later(() -> {
@@ -1221,14 +1264,15 @@ final class DvrPage {
                 sdSpareKb = fInfo.spareKb;
                 category = 0;
                 page = 0;
-                selected.clear();
                 recSeconds = 0;
                 liveFrame = null;
                 liveFrameShown = false;
+                liveOverlayDismissed = false;
                 actionMsg = "";
                 rebuild();
                 startLiveStream();
                 tickRec(++recGen);
+                scheduleLiveOverlayDismiss(gen);
                 startHeartbeat(gen);
                 DvrAgent.log("DVR_CONNECTED_UI ms=" + readyMs + " model=" + deviceModel);
             });
@@ -1294,23 +1338,28 @@ final class DvrPage {
     private void startHeartbeat(final int gen) {
         TIMER.schedule(() -> {
             if (!connected || gen != connGen) return;
-            NET.execute(() -> {
-                boolean ok;
-                try {
-                    ok = dvr.fetchInfo() != null;
-                } catch (Throwable error) {
-                    ok = false;
-                }
-                final boolean good = ok;
-                DvrAgent.later(() -> {
-                    if (!connected || gen != connGen) return;
-                    if (good) {
-                        hbFails = 0;
-                    } else if (++hbFails >= 2) {
-                        onLinkLost(gen);
+            boolean visible = true;
+            try { visible = view.is_visible(); } catch (Throwable ignored) {}
+            // 被别的原生插件覆盖时暂停接口心跳请求，恢复可见后自动继续
+            if (visible) {
+                NET.execute(() -> {
+                    boolean ok;
+                    try {
+                        ok = dvr.fetchInfo() != null;
+                    } catch (Throwable error) {
+                        ok = false;
                     }
+                    final boolean good = ok;
+                    DvrAgent.later(() -> {
+                        if (!connected || gen != connGen) return;
+                        if (good) {
+                            hbFails = 0;
+                        } else if (++hbFails >= 2) {
+                            onLinkLost(gen);
+                        }
+                    });
                 });
-            });
+            }
             startHeartbeat(gen);
         }, 4000, TimeUnit.MILLISECONDS);
     }
@@ -1389,6 +1438,16 @@ final class DvrPage {
         if (ok) NET.execute(() -> dvr.setAppLive(true));
     }
 
+    /** 连接成功提示最多展示约 2.6 秒；即使实时流迟迟没有首帧，也按时收起。 */
+    private void scheduleLiveOverlayDismiss(final int gen) {
+        TIMER.schedule(() -> DvrAgent.later(() -> {
+            if (!connected || gen != connGen) return;
+            liveOverlayDismissed = true;
+            if (attached && tab == 0) rebuild();
+            DvrAgent.log("LIVE_OVERLAY_DISMISSED timer");
+        }), 2600, TimeUnit.MILLISECONDS);
+    }
+
     private void stopLiveStream() {
         liveUiPosted.set(false);
         boolean wasRunning = liveStream != null && liveStream.isRunning();
@@ -1405,12 +1464,11 @@ final class DvrPage {
     private void onLiveFrame() {
         try {
             if (!attached || !connected || tab != 0) return;
-            if (!liveFrameShown) {
+            if (!liveFrameShown && !liveOverlayDismissed) {
                 liveFrameShown = true;
-                for (WidgetModel m : liveOverlayLabels) {
-                    try { m.set_visible(false); } catch (Throwable ignored) {}
-                }
+                liveOverlayDismissed = true;
                 DvrAgent.log("LIVE_FIRST_FRAME w=" + liveFrameW + " h=" + liveFrameH);
+                if (attached && tab == 0) rebuild();
             }
             view.repaint();
         } catch (Throwable error) {
@@ -1635,7 +1693,7 @@ final class DvrPage {
                 final DvrAdapter.Photo p = dvr.fetchPhoto(name, 960, 540);
                 DvrAgent.log("DVR_PHOTO_OK " + name + " " + p.width + "x" + p.height);
                 DvrAgent.later(() -> {
-                    if (gen != photoGen || playerIndex < 0) return;
+                    if (closed || gen != photoGen || playerIndex < 0) return;
                     photoFrame = p.rgba;
                     photoFrameW = p.width;
                     photoFrameH = p.height;
@@ -1646,7 +1704,7 @@ final class DvrPage {
             } catch (Throwable error) {
                 DvrAgent.log("DVR_PHOTO_ERR " + name + " " + error);
                 DvrAgent.later(() -> {
-                    if (gen != photoGen || playerIndex < 0) return;
+                    if (closed || gen != photoGen || playerIndex < 0) return;
                     photoLoading = false;
                     playError = "照片读取失败：" + error.getMessage();
                     rebuild();
@@ -1830,18 +1888,27 @@ final class DvrPage {
         }
 
         int cb = vy + vh - 84, bh = 54;
-        Color navBg = overlayBg();
-        // 底部控制条整体靠右排，左侧留给记录仪自带的日期水印，避免返回键遮挡
+        // 控制条统一为一套主题：次要按钮随日/夜使用中性底+主题前景，主按钮统一用强调色
+        Color navBg = day ? tileHi() : color(38, 38, 40);
+        Color navFg = day ? fg() : light();
+        // 返回紧跟在“上一段”右侧，其余按钮依次排列
         int prevW = 120, playW = 140, nextW = 120, backW = 120, fsW = 140, cGap = 8;
         int totalW = prevW + playW + nextW + backW + fsW + cGap * 4;
         int ctrlX = vx + vw - 28 - totalW;
 
         addRR(ctrlX, cb, prevW, bh, 27, navBg);
-        addClickable("PrevClip", playerIsPhoto ? "上一张" : "上一段", ctrlX, cb, prevW, bh, 18, accent(), 1, () -> openPlayer(idx - 1));
-        int playX = ctrlX + prevW + cGap;
+        addClickable("PrevClip", playerIsPhoto ? "上一张" : "上一段", ctrlX, cb, prevW, bh, 18, navFg, 1, () -> openPlayer(idx - 1), FONT, 4, 16, 28);
+        int backX = ctrlX + prevW + cGap;
+        addRR(backX, cb, backW, bh, 27, navBg);
+        addClickable("BackHit", "← 返回", backX, cb, backW, bh, 18, navFg, 1, () -> {
+            stopPlayback();
+            playerIndex = -1;
+            rebuild();
+        }, FONT, 4, 16, 28);
+        int playX = backX + backW + cGap;
         if (playerIsPhoto) {
-            addRR(playX, cb, playW, bh, 27, accent());
-            addClickable("ReloadPhoto", "刷新", playX, cb, playW, bh, 19, accentFg(), 1, () -> {
+            addRR(playX, cb, playW, bh, 27, navBg);
+            addClickable("ReloadPhoto", "刷新", playX, cb, playW, bh, 19, navFg, 1, () -> {
                 if (playerIndex < 0) return;
                 String[] l = currentList();
                 if (playerIndex < l.length && isPhotoName(l[playerIndex])) {
@@ -1851,28 +1918,21 @@ final class DvrPage {
                     rebuild();
                     startPhotoLoad(l[playerIndex]);
                 }
-            }, FONT_BOLD);
+            }, FONT_BOLD, 4, 16, 28);
         } else {
             String playLabel = playEnded ? "重播" : (playing ? "暂停" : "播放");
-            addRR(playX, cb, playW, bh, 27, accent());
-            addClickable("Play", playLabel, playX, cb, playW, bh, 19, accentFg(), 1, this::togglePlay, FONT_BOLD);
+            addRR(playX, cb, playW, bh, 27, navBg);
+            addClickable("Play", playLabel, playX, cb, playW, bh, 19, navFg, 1, this::togglePlay, FONT_BOLD, 4, 16, 28);
         }
         int nextX = playX + playW + cGap;
         addRR(nextX, cb, nextW, bh, 27, navBg);
-        addClickable("NextClip", playerIsPhoto ? "下一张" : "下一段", nextX, cb, nextW, bh, 18, accent(), 1, () -> openPlayer(idx + 1));
-        int backX = nextX + nextW + cGap;
-        addRR(backX, cb, backW, bh, 27, navBg);
-        addClickable("BackHit", "← 返回", backX, cb, backW, bh, 18, accent(), 1, () -> {
-            stopPlayback();
-            playerIndex = -1;
-            rebuild();
-        });
-        int fsX = backX + backW + cGap;
-        addRR(fsX, cb, fsW, bh, 27, accent());
-        addClickable("Fullscreen", playFullscreen ? "退出全屏" : "全屏", fsX, cb, fsW, bh, 19, accentFg(), 1, () -> {
+        addClickable("NextClip", playerIsPhoto ? "下一张" : "下一段", nextX, cb, nextW, bh, 18, navFg, 1, () -> openPlayer(idx + 1), FONT, 4, 16, 28);
+        int fsX = nextX + nextW + cGap;
+        addRR(fsX, cb, fsW, bh, 27, navBg);
+        addClickable("Fullscreen", playFullscreen ? "退出全屏" : "全屏", fsX, cb, fsW, bh, 19, navFg, 1, () -> {
             playFullscreen = !playFullscreen;
             rebuild();
-        }, FONT_BOLD);
+        }, FONT_BOLD, 4, 16, 28);
     }
 
     // ---------- 设置 ----------
@@ -1980,7 +2040,7 @@ private void buildSettings() {
         label("ConnTitle", "连接记录仪", bx + 88, by + 28, bw - 120, 48, 28, fg(), 0, 1, FONT_HEAD);
         label("ConnLine1", "将使用车机无线客户端连接记录仪热点：", bx + 32, by + 96, bw - 64, 28, 19, muted(), 0);
         addRR(bx + 32, by + 130, bw - 64, 54, 20, tile());
-        label("ConnSsid", ssidText(), bx + 52, by + 130, bw - 104, 54, 22, accent(), 0, 1, FONT_BOLD);
+        label("ConnSsid", ssidText(), bx + 52, by + 130, bw - 104, 54, 22, day ? accentDark() : accent(), 0, 1, FONT_BOLD);
         label("ConnLine2", "不会关闭车机热点，也不会自动切换网络。", bx + 32, by + 198, bw - 64, 26, 17, muted2(), 0);
         label("ConnLine3", "连接期间车机 2.4G 热点可能短暂波动。", bx + 32, by + 228, bw - 64, 26, 17, muted2(), 0);
         int btnY = by + bh - 70, btnW = 152, btnH = 48;
@@ -2059,16 +2119,20 @@ private void buildChoicePopup() {
     private static final class ShapeLayerUI implements WidgetUI {
         private final List<Shape> shapes;
         private final int fromIndex;
+        private final RoundRectCache roundCache;
         private WidgetModel widget;
         private RectangleDrawable rect;
-        private RoundRectCache roundCache;
         private DrawableManager lastManager;
         private java.util.IdentityHashMap<Shape, ImageDrawable> bitmaps;
         private static final java.util.concurrent.atomic.AtomicLong GLOW_IMAGE_ID =
-                new java.util.concurrent.atomic.AtomicLong(52_000_000L);
+                new java.util.concurrent.atomic.AtomicLong(1_100_000_000L
+                        + (Math.abs(System.nanoTime() ^ (long) (Math.random() * 1_000_000_000L)) % 600_000_000L));
 
-        ShapeLayerUI(List<Shape> shapes) { this(shapes, 0); }
-        ShapeLayerUI(List<Shape> shapes, int fromIndex) { this.shapes = shapes; this.fromIndex = Math.max(0, fromIndex); }
+        ShapeLayerUI(List<Shape> shapes, int fromIndex, RoundRectCache roundCache) {
+            this.shapes = shapes;
+            this.fromIndex = Math.max(0, fromIndex);
+            this.roundCache = roundCache;
+        }
         public void init() {}
         public void deInit() {
             try { if (rect != null) rect.dispose(); } catch (Throwable ignored) {}
@@ -2079,9 +2143,7 @@ private void buildChoicePopup() {
                 bitmaps.clear();
                 bitmaps = null;
             }
-            if (roundCache != null) roundCache.clear();
             rect = null;
-            roundCache = null;
         }
         public WidgetModel getWidget() { return widget; }
         public void setWidget(WidgetModel widget) { this.widget = widget; }
@@ -2128,7 +2190,6 @@ private void buildChoicePopup() {
                     Color4b col = new Color4b(s.cr, s.cg, s.cb, 255);
                     if (s.kind == 2) {
                         if (sw <= 0 || sh <= 0) continue;
-                        if (roundCache == null) roundCache = new RoundRectCache();
                         roundCache.drawPower(dm, x, y, sw, sh, s.r, s.cr, s.cg, s.cb);
                         continue;
                     }
@@ -2136,7 +2197,6 @@ private void buildChoicePopup() {
                         // 新版大圆角卡片（面板 34/视频区 48/胶囊按钮）直接交给圆角纹理渲染
                         int rad = Math.min(s.r, 64);
                         if (rad <= 0 || sw < 4 || sh < 4) { fill(x, y, sw, sh, col); continue; }
-                        if (roundCache == null) roundCache = new RoundRectCache();
                         roundCache.draw(dm, x, y, sw, sh, rad, s.cr, s.cg, s.cb);
                         continue;
                     }
@@ -2144,7 +2204,6 @@ private void buildChoicePopup() {
                     if (r <= 0) { fill(x, y, sw, sh, col); continue; }
                     // 圆形（开关圆钮/状态点）同样用圆角纹理，天然抗锯齿
                     if (sw < 4 || sh < 4) { fill(x, y, sw, sh, col); continue; }
-                    if (roundCache == null) roundCache = new RoundRectCache();
                     roundCache.draw(dm, x, y, sw, sh, r, s.cr, s.cg, s.cb);
                 } catch (Throwable ignored) {}
             }
@@ -2287,7 +2346,6 @@ private void buildChoicePopup() {
         public void init() {}
         public void deInit() {
             try { if (image != null) image.dispose(); } catch (Throwable ignored) {}
-            if (roundCache != null) roundCache.clear();
             image = null;
             roundCache = null;
         }
@@ -2339,7 +2397,7 @@ private void buildChoicePopup() {
                     try { g3d.setBlendingEnabled(true); } catch (Throwable ignored) {}
                 }
                 if (!playerIsPhoto && !playing && playError.isEmpty() && playFrame != null) {
-                    if (roundCache == null) roundCache = new RoundRectCache();
+                    if (roundCache == null) roundCache = DvrPage.this.roundCache();
                     int rr = 42, cx = x + w / 2, cy = y + h / 2;
                     roundCache.draw(dm, cx - rr, cy - rr - 12, rr * 2, rr * 2, rr, 26, 26, 26);
                 }
@@ -2374,7 +2432,6 @@ private void buildChoicePopup() {
         ProgressLayerUI(int px, int py, int pw, int ph) { this.px = px; this.py = py; this.pw = pw; this.ph = ph; }
         public void init() {}
         public void deInit() {
-            if (roundCache != null) roundCache.clear();
             roundCache = null;
         }
         public WidgetModel getWidget() { return widget; }
@@ -2384,7 +2441,7 @@ private void buildChoicePopup() {
                           Rectangle clip, Rectangle bounds, boolean enabled, float alpha, int mode) {
             try {
                 try { g3d.setBlendingEnabled(true); } catch (Throwable ignored) {}
-                if (roundCache == null) roundCache = new RoundRectCache();
+                if (roundCache == null) roundCache = DvrPage.this.roundCache();
                 DrawableManager dm = g3d.getDrawableManager();
                 int tr = day ? 190 : 70, tg = day ? 198 : 80, tb = day ? 212 : 100;
                 roundCache.draw(dm, px, py, pw, ph, ph / 2, tr, tg, tb);
@@ -2408,7 +2465,7 @@ private void buildChoicePopup() {
         params.visualLineCount = 1;
         TextArea area = new TextArea();
         area.init((WidgetParams) params, "DvrPanel.Shapes", -1);
-        area.setUI((WidgetUI) new ShapeLayerUI(shapes, fromIndex));
+        area.setUI((WidgetUI) new ShapeLayerUI(shapes, fromIndex, roundCache()));
         children.add((WidgetModel) area);
     }
 
@@ -2419,7 +2476,12 @@ private void buildChoicePopup() {
     }
 
     private void addClickable(String id, String caption, int x, int y, int w, int h, int size, Color color, int align, Runnable action, String font) {
-        ButtonParams params = geometry(new ButtonParams(), x, y, w, h);
+        addClickable(id, caption, x, y, w, h, size, color, align, action, font, 0, 0, 0);
+    }
+
+    private void addClickable(String id, String caption, int x, int y, int w, int h, int size, Color color, int align, Runnable action, String font,
+                              int padX, int padTop, int padBottom) {
+        ButtonParams params = geometry(new ButtonParams(), x - padX, y - padTop, w + padX * 2, h + padTop + padBottom);
         params.interactive = true;
         params.eventSender = "DvrPanel." + id;
         params.colorsBackground = colors(color(0, 0, 0), color(0, 0, 0));
