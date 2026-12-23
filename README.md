@@ -1,5 +1,11 @@
 # 行车记录仪（dvr-panel）
 
+## 效果截图
+
+| 实时画面 | 我的文件 |
+| --- | --- |
+| ![实时画面](docs/screenshots/dvr-live.png) | ![我的文件](docs/screenshots/dvr-files.png) |
+
 仅保留**车机原生 HMI 插件**（`agent/src/dvr/`）：通过 Java agent 注入 HMI JVM，在应用网格中注册「行车记录仪」原生页面，负责连接记录仪热点、实时流预览、文件回放、照片和设置。页面支持跟随车机主题强调色和日间/夜间模式自动配色（设置中另有手动「日间模式」开关），左侧栏底部用电源图标关闭页面。不再提供独立的 Web 预览端。
 
 > VW HUB 原生页面已经拆分到独立项目 **vw-id-vwhub**（`native-agent/`）；本仓库只保留行车记录仪，不再依赖 VW HUB 页面代码。
