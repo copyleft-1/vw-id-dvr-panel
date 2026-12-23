@@ -1,4 +1,4 @@
-package dvr30;
+package dvr35;
 
 import de.vw.mib.configuration.SkinInformationReceiver;
 import de.vw.mib.configuration.SkinInformationService;
@@ -66,18 +66,18 @@ final class DvrPage {
 
     // 日间 / 夜间两套配色（直接对齐虚拟机原厂 HMI 实测色，主题强调色跟随氛围灯）
     private boolean day;
-    private Color bg() { return day ? color(242, 242, 242) : color(0, 0, 0); }
-    private Color card() { return day ? color(255, 255, 255) : color(18, 18, 18); }
-    private Color tile() { return day ? color(231, 235, 241) : color(42, 42, 42); }
-    private Color tileHi() { return day ? color(211, 218, 228) : color(52, 52, 52); }
-    private Color screenBg() { return day ? color(216, 221, 229) : color(10, 10, 10); }
-    private Color overlayBg() { return color(18, 20, 24); }
-    private Color fg() { return day ? color(20, 22, 26) : color(242, 242, 242); }
-    private Color muted() { return day ? color(58, 63, 72) : color(160, 160, 164); }
-    private Color muted2() { return day ? color(92, 99, 111) : color(108, 108, 112); }
+    private Color bg() { return day ? color(234, 235, 237) : color(10, 11, 14); }
+    private Color card() { return day ? color(246, 247, 249) : color(30, 32, 36); }
+    private Color tile() { return day ? color(224, 228, 234) : color(50, 53, 59); }
+    private Color tileHi() { return day ? color(205, 212, 223) : color(64, 68, 76); }
+    private Color screenBg() { return day ? color(210, 216, 225) : color(20, 22, 26); }
+    private Color overlayBg() { return color(32, 36, 44); }
+    private Color fg() { return day ? color(26, 28, 32) : color(242, 244, 247); }
+    private Color muted() { return day ? color(62, 67, 76) : color(188, 192, 200); }
+    private Color muted2() { return day ? color(90, 97, 110) : color(146, 152, 164); }
     private Color red() { return day ? color(190, 36, 28) : color(255, 81, 72); }
     private Color green() { return day ? color(22, 126, 76) : color(53, 194, 122); }
-    private Color track() { return day ? color(194, 200, 210) : color(42, 42, 42); }
+    private Color track() { return day ? color(204, 210, 220) : color(62, 66, 74); }
     private Color light() { return color(245, 247, 250); }
 
     private static final int FALLBACK_ACCENT = 0xC89500;
@@ -85,14 +85,14 @@ final class DvrPage {
     private SkinInformationReceiver themeReceiver;
 
     private Color accent() { return color((accentRgb >> 16) & 255, (accentRgb >> 8) & 255, accentRgb & 255); }
-    private Color railBg() { return day ? color(247, 247, 247) : color(18, 18, 18); }
+    private Color railBg() { return day ? color(242, 243, 245) : color(22, 24, 28); }
     private Color railStrip() { return day ? color(242, 242, 242) : color(0, 0, 0); }
-    private Color railEdge() { return day ? color(196, 202, 212) : color(8, 8, 8); }
-    private Color railHighlight() { return day ? color(255, 255, 255) : color(20, 20, 20); }
+    private Color railEdge() { return day ? color(196, 202, 212) : color(40, 44, 52); }
+    private Color railHighlight() { return day ? color(244, 245, 247) : color(34, 36, 40); }
     private Color accentDark() {
         return colorHex(blendHex(accentRgb, 0x000000, day ? 0.36 : 0.28));
     }
-    private Color cardBorder() { return day ? color(208, 214, 224) : color(18, 18, 18); }
+    private Color cardBorder() { return day ? color(196, 203, 214) : color(44, 48, 56); }
     private Color colorHex(int rgb) {
         return color((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
     }
@@ -969,7 +969,7 @@ final class DvrPage {
         if (!day) addRR(NAV_W - 1, 0, 1, H, 0, railEdge());
         addRailLineShadow(0, H);
 
-        String[] names = { "实时画面", "我的文件", "设置" };
+        String[] names = { "实时", "回放", "设置" };
         int itemH = 132;
         int navCx = (RAIL_LINE_X + NAV_W - 1) / 2; // 位于阴影线右缘与右侧边线之间居中
         for (int i = 0; i < 3; i++) {
@@ -1032,7 +1032,6 @@ final class DvrPage {
             addRR(cx + 3, cy + 10, 6, 6, 2, bgCol);
         }
     }
-
     private void switchTab(int idx) {
         if (tab == idx && playerIndex < 0 && overlayChoiceKey == null) return;
         tab = idx;
@@ -1071,8 +1070,8 @@ final class DvrPage {
         addVideoLayer(0, 0, W, H, true);
         addShapeLayer(shapes.size());
         if (connected) {
-            Color livePillBg = day ? color(245, 247, 250) : overlayBg();
-            Color livePillFg = day ? color(28, 30, 34) : light();
+            Color livePillBg = day ? color(238, 241, 245) : overlayBg();
+            Color livePillFg = day ? color(26, 28, 32) : light();
             addRR(24, 22, 190, 44, 22, livePillBg);
             addCircle(48, 44, 6, red());
             String rec = String.format("REC  %02d:%02d", recSeconds / 60, recSeconds % 60);
@@ -1085,8 +1084,8 @@ final class DvrPage {
             liveOverlayLabels.add((WidgetModel) label("LiveHint", "正在启动实时画面…", 0, H / 2 + 4, W, 34, 20, idleSub, 1));
         }
         int fsW = 150, fsH = 54, fsX = W - 28 - fsW, fsY = H - 84;
-        addRR(fsX, fsY, fsW, fsH, 27, day ? color(245, 247, 250) : overlayBg());
-        addClickable("LiveFullscreenExit", "退出全屏", fsX, fsY, fsW, fsH, 19, day ? color(28, 30, 34) : light(), 1, () -> {
+        addRR(fsX, fsY, fsW, fsH, 27, day ? color(238, 241, 245) : overlayBg());
+        addClickable("LiveFullscreenExit", "退出全屏", fsX, fsY, fsW, fsH, 19, day ? color(26, 28, 32) : light(), 1, () -> {
             liveFullscreen = false;
             rebuild();
         }, FONT_BOLD);
@@ -1104,8 +1103,8 @@ final class DvrPage {
 
         // 左上角状态胶囊（仅已连接显示 REC；连接中不再单独放左上角胶囊）
         // 实时画面同一套浮层控件：日间统一白底深字，夜间统一深色底浅字
-        Color livePillBg = day ? color(245, 247, 250) : overlayBg();
-        Color livePillFg = day ? color(28, 30, 34) : light();
+        Color livePillBg = day ? color(238, 241, 245) : overlayBg();
+        Color livePillFg = day ? color(26, 28, 32) : light();
         if (connected) {
             addRR(X + 24, Y + 22, 190, 44, 22, livePillBg);
             addCircle(X + 50, Y + 44, 6, red());
@@ -1889,23 +1888,24 @@ final class DvrPage {
 
         int cb = vy + vh - 84, bh = 54;
         // 控制条统一为一套主题：次要按钮随日/夜使用中性底+主题前景，主按钮统一用强调色
-        Color navBg = day ? tileHi() : color(38, 38, 40);
+        Color navBg = day ? tileHi() : color(52, 54, 58);
         Color navFg = day ? fg() : light();
-        // 返回紧跟在“上一段”右侧，其余按钮依次排列
+        // 返回固定在控制条最左侧，随后依次为上一段 / 播放 / 下一段 / 全屏
         int prevW = 120, playW = 140, nextW = 120, backW = 120, fsW = 140, cGap = 8;
-        int totalW = prevW + playW + nextW + backW + fsW + cGap * 4;
+        int totalW = backW + prevW + playW + nextW + fsW + cGap * 4;
         int ctrlX = vx + vw - 28 - totalW;
 
-        addRR(ctrlX, cb, prevW, bh, 27, navBg);
-        addClickable("PrevClip", playerIsPhoto ? "上一张" : "上一段", ctrlX, cb, prevW, bh, 18, navFg, 1, () -> openPlayer(idx - 1), FONT, 4, 16, 28);
-        int backX = ctrlX + prevW + cGap;
+        int backX = ctrlX;
         addRR(backX, cb, backW, bh, 27, navBg);
         addClickable("BackHit", "← 返回", backX, cb, backW, bh, 18, navFg, 1, () -> {
             stopPlayback();
             playerIndex = -1;
             rebuild();
         }, FONT, 4, 16, 28);
-        int playX = backX + backW + cGap;
+        int prevX = backX + backW + cGap;
+        addRR(prevX, cb, prevW, bh, 27, navBg);
+        addClickable("PrevClip", playerIsPhoto ? "上一张" : "上一段", prevX, cb, prevW, bh, 18, navFg, 1, () -> openPlayer(idx - 1), FONT, 4, 16, 28);
+        int playX = prevX + prevW + cGap;
         if (playerIsPhoto) {
             addRR(playX, cb, playW, bh, 27, navBg);
             addClickable("ReloadPhoto", "刷新", playX, cb, playW, bh, 19, navFg, 1, () -> {

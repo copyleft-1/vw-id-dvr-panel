@@ -1,3 +1,3 @@
 Manifest-Version: 1.0
-Premain-Class: dvr30.DvrPremain
-Agent-Class: dvr30.DvrAgent
+Premain-Class: dvr35.DvrPremain
+Agent-Class: dvr35.DvrAgent

@@ -1,4 +1,4 @@
-package dvr30;
+package dvr35;
 
 import de.vw.mib.app.framework.AppDefinition;
 import de.vw.mib.asl.api.system.ASLSystemAPI;
