@@ -2189,9 +2189,9 @@ private void buildChoicePopup() {
             roadR = 36; roadG = 44; roadB = 56;
             lineR = 196; lineG = 178; lineB = 126;
         } else {
-            topR = 52; topG = 70; topB = 86;
-            botR = 120; botG = 120; botB = 120;
-            roadR = 72; roadG = 78; roadB = 84;
+            topR = 36; topG = 64; topB = 96;
+            botR = 96; botG = 128; botB = 156;
+            roadR = 52; roadG = 60; roadB = 72;
             lineR = 205; lineG = 190; lineB = 140;
         }
         byte[] px = new byte[sw * sh * 4];
