@@ -87,6 +87,7 @@ public final class DvrAgent {
     private static final Path HIDE_FLAG = Paths.get("/data/control-panel/hide-dvr.flag");
     private static final String VISIBILITY_WATCHER_PROP = "dvr.visibilityWatcher";
     private static Boolean lastNativeHidden;
+    private static String installedJar = "";
 
     /** 资源文件（图标、背景图等）的 file:// URI，资源与 dvr-agent.jar 放在同一目录。 */
     static String resourceUri(String name) {
@@ -140,19 +141,24 @@ public final class DvrAgent {
         String filter = gridFilter();
         CioIntent[] grid = dictionary.getCioIntentsByFilter(filter);
         if (grid == null || grid.length == 0) throw new IllegalStateException("Original app grid is not ready");
+        installedJar = jar;
         Path icon = Paths.get(jar).resolveSibling("dvr.png");
         baseDir = Paths.get(jar).toAbsolutePath().getParent().toString();
         if (!Files.isRegularFile(icon)) throw new IllegalStateException("DVR icon is missing");
         String iconUri = icon.toUri().toASCIIString();
         boolean hidden = Files.exists(HIDE_FLAG);
-        if (entry != null && entry.isRegistered()) {
-            startVisibilityWatcher();
-            if (hidden) {
-                applyNativeVisibility(true);
-                return hiddenResult(filter, iconUri);
+        lastNativeHidden = Boolean.valueOf(hidden);
+        startVisibilityWatcher();
+        startHomeKeyListener();
+        if (hidden) {
+            if (entry != null && entry.isRegistered()) {
+                ContentInformationObject old = entry;
+                entry = null;
+                old.unregister();
             }
-            return verify(filter, iconUri);
+            return hiddenResult(filter, iconUri);
         }
+        if (entry != null && entry.isRegistered()) return verify(filter, iconUri);
         if (entry == null && find(dictionary.getCioIntents(ACTION), INTENT) != null) throw new IllegalStateException("Intent already registered");
         if (entry == null) {
             entry = service(AppFrameworkCioFactory.class).createCio(DEFINITION)
@@ -166,17 +172,15 @@ public final class DvrAgent {
                     });
             entry.setCustomTextOfVisualization(TITLE);
             entry.setCustomDynamicImage(new org.dsi.ifc.global.ResourceLocator(iconUri));
-            entry.setAvailable(!hidden);
-            entry.setVisible(!hidden);
+            entry.setAvailable(true);
+            entry.setVisible(true);
         }
-        startVisibilityWatcher();
-        startHomeKeyListener();
         // 不启用 watchdog：HMI 自己切主菜单/设置向导时由 HMI 接管屏幕，避免把页面反复顶回来
-        return hidden ? hiddenResult(filter, iconUri) : verify(filter, iconUri);
+        return verify(filter, iconUri);
     }
 
     private static String hiddenResult(String filter, String iconUri) {
-        return "MENU_REGISTERED id=" + entry.getCioIntentId()
+        return "MENU_REGISTERED" + (entry != null ? " id=" + entry.getCioIntentId() : "")
                 + " filter=" + filter + " icon=" + (iconUri != null) + " hidden=true";
     }
 
@@ -189,25 +193,42 @@ public final class DvrAgent {
         java.util.concurrent.ScheduledFuture<?> future = WORKERS.scheduleWithFixedDelay(() -> {
             try {
                 boolean hidden = Files.exists(HIDE_FLAG);
-                if (entry != null && entry.isRegistered()) later(() -> applyNativeVisibility(hidden));
+                if (lastNativeHidden == null || lastNativeHidden.booleanValue() != hidden) {
+                    later(() -> applyNativeVisibility(Files.exists(HIDE_FLAG)));
+                }
             } catch (Throwable error) {
                 log("NATIVE_VISIBILITY_ERROR " + error);
             }
-        }, 500, 1000, TimeUnit.MILLISECONDS);
+        }, 150, 250, TimeUnit.MILLISECONDS);
         System.getProperties().put(VISIBILITY_WATCHER_PROP, future);
     }
 
     private static void applyNativeVisibility(boolean hidden) {
-        if (entry == null) return;
         try {
             if (lastNativeHidden != null && lastNativeHidden.booleanValue() == hidden) return;
-            lastNativeHidden = Boolean.valueOf(hidden);
-            entry.setAvailable(!hidden);
-            entry.setVisible(!hidden);
-            log("NATIVE_VISIBILITY hidden=" + hidden);
-            if (hidden && page != null) {
-                try { page.close(); } catch (Throwable ignored) {}
-                page = null;
+            if (hidden) {
+                if (page != null) {
+                    try { page.close(); } catch (Throwable ignored) {}
+                    page = null;
+                }
+                if (entry != null) {
+                    ContentInformationObject old = entry;
+                    entry = null;
+                    if (old.isRegistered()) old.unregister();
+                }
+                lastNativeHidden = Boolean.TRUE;
+                log("NATIVE_VISIBILITY hidden=true");
+            } else {
+                if (entry == null || !entry.isRegistered()) {
+                    if (installedJar.isEmpty()) return;
+                    String result = install(installedJar);
+                    log("NATIVE_VISIBILITY hidden=false " + result);
+                } else {
+                    lastNativeHidden = Boolean.FALSE;
+                    entry.setAvailable(true);
+                    entry.setVisible(true);
+                    log("NATIVE_VISIBILITY hidden=false");
+                }
             }
         } catch (Throwable error) {
             log("NATIVE_VISIBILITY_APPLY_ERROR " + error);
