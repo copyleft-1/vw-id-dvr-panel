@@ -78,14 +78,16 @@ public final class DvrAgent {
         }
     }
 
-    private static final ScheduledExecutorService WORKERS = sharedScheduled("dvr.agent.worker", "DvrPanel");
+    private static final ScheduledExecutorService WORKERS = sharedScheduled("dvr.agent.worker.v71", "DvrPanel");
     private static ContentInformationObject entry;
     private static final Object LOG_LOCK = new Object();
     private static DvrPage page;
     private static KeyAdapter homeKeyListener;
     private static String baseDir = "";
-    private static final Path HIDE_FLAG = Paths.get("/data/control-panel/hide-dvr.flag");
+    private static final Path HIDE_FLAG = Paths.get("/data/control-panel/native-dvr.hidden");
     private static final String VISIBILITY_WATCHER_PROP = "dvr.visibilityWatcher";
+    private static final String VISIBILITY_SERVER_PROP = "dvr.visibilityServer";
+    private static java.net.ServerSocket visibilityServer;
     private static Boolean lastNativeHidden;
     private static String installedJar = "";
 
@@ -137,6 +139,7 @@ public final class DvrAgent {
     }
 
     private static String install(String jar) {
+        cleanupLegacyWatchers();
         CioDictionary dictionary = service(CioDictionary.class);
         String filter = gridFilter();
         CioIntent[] grid = dictionary.getCioIntentsByFilter(filter);
@@ -184,23 +187,65 @@ public final class DvrAgent {
                 + " filter=" + filter + " icon=" + (iconUri != null) + " hidden=true";
     }
 
-    /** 网页端 Control Panel 通过 flag 文件控制行车记录仪是否在应用网格中显示。 */
-    private static void startVisibilityWatcher() {
-        Object old = System.getProperties().get(VISIBILITY_WATCHER_PROP);
-        if (old instanceof java.util.concurrent.Future) {
-            try { ((java.util.concurrent.Future<?>) old).cancel(false); } catch (Throwable ignored) {}
-        }
-        java.util.concurrent.ScheduledFuture<?> future = WORKERS.scheduleWithFixedDelay(() -> {
-            try {
-                boolean hidden = Files.exists(HIDE_FLAG);
-                if (lastNativeHidden == null || lastNativeHidden.booleanValue() != hidden) {
-                    later(() -> applyNativeVisibility(Files.exists(HIDE_FLAG)));
+    /** 清理旧版本留下的轮询/监听资源，避免热更新后旧逻辑继续跑。 */
+    private static void cleanupLegacyWatchers() {
+        try {
+            for (String key : new String[]{"dvr.agent.worker", "dvr.agent.worker.v70"}) {
+                Object old = System.getProperties().get(key);
+                if (old instanceof ScheduledExecutorService && old != WORKERS) {
+                    ScheduledExecutorService ex = (ScheduledExecutorService) old;
+                    try { ((java.util.concurrent.ScheduledThreadPoolExecutor) ex).setContinueExistingPeriodicTasksAfterShutdownPolicy(false); } catch (Throwable ignored) {}
+                    try { ((java.util.concurrent.ScheduledThreadPoolExecutor) ex).setExecuteExistingDelayedTasksAfterShutdownPolicy(false); } catch (Throwable ignored) {}
+                    ex.shutdownNow();
                 }
-            } catch (Throwable error) {
-                log("NATIVE_VISIBILITY_ERROR " + error);
             }
-        }, 150, 250, TimeUnit.MILLISECONDS);
-        System.getProperties().put(VISIBILITY_WATCHER_PROP, future);
+            Object watcher = System.getProperties().get(VISIBILITY_WATCHER_PROP);
+            if (watcher instanceof java.util.concurrent.Future) {
+                try { ((java.util.concurrent.Future<?>) watcher).cancel(true); } catch (Throwable ignored) {}
+            }
+            if (watcher instanceof java.nio.file.WatchService) {
+                try { ((java.nio.file.WatchService) watcher).close(); } catch (Throwable ignored) {}
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /** 网页端 Control Panel 写入 flag 后通过本地 TCP 直接通知，立即切换显隐；不做轮询。 */
+    private static void startVisibilityWatcher() {
+        try {
+            if (visibilityServer != null && !visibilityServer.isClosed()) return;
+            Object old = System.getProperties().get(VISIBILITY_SERVER_PROP);
+            if (old instanceof java.net.ServerSocket) {
+                try { ((java.net.ServerSocket) old).close(); } catch (Throwable ignored) {}
+            }
+            final java.net.ServerSocket server = new java.net.ServerSocket(18082, 5, java.net.InetAddress.getByName("127.0.0.1"));
+            visibilityServer = server;
+            System.getProperties().put(VISIBILITY_SERVER_PROP, server);
+            Thread thread = new Thread(() -> {
+                while (true) {
+                    try (java.net.Socket socket = server.accept()) {
+                        try {
+                            socket.setSoTimeout(300);
+                            byte[] buf = new byte[64];
+                            socket.getInputStream().read(buf);
+                        } catch (Throwable ignored) {}
+                    } catch (Throwable error) {
+                        if (server.isClosed()) return;
+                        log("NATIVE_NOTIFY_ERROR " + error);
+                        continue;
+                    }
+                    boolean hidden = Files.exists(HIDE_FLAG);
+                    later(() -> applyNativeVisibility(hidden));
+                }
+            }, "DvrVisibilityNotify");
+            thread.setDaemon(true);
+            thread.start();
+            boolean now = Files.exists(HIDE_FLAG);
+            if (lastNativeHidden != null && lastNativeHidden.booleanValue() != now) {
+                later(() -> applyNativeVisibility(now));
+            }
+        } catch (Throwable error) {
+            log("NATIVE_NOTIFY_INIT_ERROR " + error);
+        }
     }
 
     private static void applyNativeVisibility(boolean hidden) {
