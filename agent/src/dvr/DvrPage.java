@@ -113,7 +113,7 @@ final class DvrPage {
     private static final int RAIL_LINE_X = 10;
     private static final int RAIL_SHADOW_FADE = 10;
     private static final int RAIL_SHADOW_W = RAIL_LINE_X + RAIL_CURVE_R + 2;
-    private static final int SCENE_SS = 2;
+    private static final int SCENE_SS = 1;
     private static byte[] sceneDayPixels;
     private static byte[] sceneNightPixels;
 
@@ -2175,7 +2175,7 @@ private void buildChoicePopup() {
     /** 未连接页的虚拟道路底图：渐变天空 + 透视路面 + 中线；按 2 倍像素生成，交给 GPU 缩放抗锯齿。 */
     private void addSceneBackground(int x, int y, int w, int h, boolean night) {
         byte[] px = scenePixels(w, h, night);
-        shapes.add(new Shape(x, y, w, h, w * SCENE_SS, h * SCENE_SS, px, true));
+        shapes.add(new Shape(x, y, w, h, w * SCENE_SS, h * SCENE_SS, px));
     }
 
     private static synchronized byte[] scenePixels(int w, int h, boolean night) {
@@ -2189,9 +2189,9 @@ private void buildChoicePopup() {
             roadR = 36; roadG = 44; roadB = 56;
             lineR = 196; lineG = 178; lineB = 126;
         } else {
-            topR = 36; topG = 64; topB = 96;
-            botR = 96; botG = 128; botB = 156;
-            roadR = 52; roadG = 60; roadB = 72;
+            topR = 52; topG = 70; topB = 86;
+            botR = 120; botG = 120; botB = 120;
+            roadR = 72; roadG = 78; roadB = 84;
             lineR = 205; lineG = 190; lineB = 140;
         }
         byte[] px = new byte[sw * sh * 4];
