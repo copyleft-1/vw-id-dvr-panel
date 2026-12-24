@@ -40,7 +40,7 @@ final class DdpaiClient implements DvrAdapter {
             + "CONF=/tmp/dvr_wpa.conf\n"
             + "LOG=/tmp/dvr_wpa.log\n"
             + "PIDF=/tmp/dvr_wpa.pid\n"
-            + "HINT=/tmp/dvr_wpa_hint\n"
+            + "HINT=/data/dvr-panel-agent/dvr_wpa_hint\n"
             + "WCLI='/usr/sbin/wpa_cli -p /tmp/dvr_ctrl -i wlan1'\n"
             + "fw_up() {\n"
             + "  iptables -C OUTPUT -o wlan1 -j ACCEPT 2>/dev/null || iptables -I OUTPUT 1 -o wlan1 -j ACCEPT 2>/dev/null\n"
@@ -75,6 +75,8 @@ final class DdpaiClient implements DvrAdapter {
             + "  if [ -n \"$HBSSID\" ] && [ -n \"$HFREQ\" ]; then\n"
             + "    ip addr flush dev wlan1 2>/dev/null\n"
             + "    ip link set wlan1 up\n"
+            + "    /usr/sbin/iw dev wlan1 set power_save off 2>/dev/null\n"
+            + "    sleep 0.15\n"
             + "    cat > \"$CONF\" <<EOF\n"
             + "ctrl_interface=/tmp/dvr_ctrl\n"
             + "ap_scan=1\n"
@@ -90,8 +92,8 @@ final class DdpaiClient implements DvrAdapter {
             + "    nohup /usr/sbin/wpa_supplicant -iwlan1 -Dnl80211 -c \"$CONF\" > \"$LOG\" 2>&1 < /dev/null &\n"
             + "    echo $! > \"$PIDF\"\n"
             + "    i=0\n"
-            + "    while [ $i -lt 30 ]; do\n"
-            + "      sleep 0.2\n"
+            + "    while [ $i -lt 14 ]; do\n"
+            + "      sleep 0.1\n"
             + "      st=$($WCLI status 2>/dev/null | awk -F= '/^wpa_state=/{print $2}')\n"
             + "      [ \"$st\" = COMPLETED ] && break\n"
             + "      i=$((i+1))\n"
@@ -103,6 +105,8 @@ final class DdpaiClient implements DvrAdapter {
             + "    if [ -f \"$PIDF\" ]; then kill $(cat \"$PIDF\") 2>/dev/null; rm -f \"$PIDF\"; fi\n"
             + "    ip addr flush dev wlan1 2>/dev/null\n"
             + "    ip link set wlan1 up\n"
+            + "    /usr/sbin/iw dev wlan1 set power_save off 2>/dev/null\n"
+            + "    sleep 0.15\n"
             + "    cat > \"$CONF\" <<EOF\n"
             + "ctrl_interface=/tmp/dvr_ctrl\n"
             + "ap_scan=1\n"
@@ -116,8 +120,8 @@ final class DdpaiClient implements DvrAdapter {
             + "    nohup /usr/sbin/wpa_supplicant -iwlan1 -Dnl80211 -c \"$CONF\" > \"$LOG\" 2>&1 < /dev/null &\n"
             + "    echo $! > \"$PIDF\"\n"
             + "    i=0\n"
-            + "    while [ $i -lt 60 ]; do\n"
-            + "      sleep 0.2\n"
+            + "    while [ $i -lt 34 ]; do\n"
+            + "      sleep 0.15\n"
             + "      st=$($WCLI status 2>/dev/null | awk -F= '/^wpa_state=/{print $2}')\n"
             + "      [ \"$st\" = COMPLETED ] && break\n"
             + "      i=$((i+1))\n"
@@ -1051,5 +1055,8 @@ public boolean snapshot() {
         return s.length() <= max ? s : s.substring(0, max) + "…";
     }
 }
+
+
+
 
 

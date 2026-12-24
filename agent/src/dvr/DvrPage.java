@@ -113,6 +113,9 @@ final class DvrPage {
     private static final int RAIL_LINE_X = 10;
     private static final int RAIL_SHADOW_FADE = 10;
     private static final int RAIL_SHADOW_W = RAIL_LINE_X + RAIL_CURVE_R + 2;
+    private static final int SCENE_SS = 2;
+    private static byte[] sceneDayPixels;
+    private static byte[] sceneNightPixels;
 
     /**
      * 左侧内阴影位图：阴影右边界是栏体左边线的左缘（基线 x=10，上下端以 R=16 向右收圆）。
@@ -766,7 +769,7 @@ final class DvrPage {
         stopLiveStream();
         liveStream = null;
         filePlayer = null;
-        if (hadLink) NET.execute(() -> dvr.wifiDisconnect());
+        if (hadLink) scheduleWifiDisconnect(dvr);
         long c0 = System.nanoTime();
         try {
             if (view.is_activated()) view.deActivate();
@@ -1093,10 +1096,12 @@ final class DvrPage {
 
     // ---------- 实时画面 ----------
     private void buildLive() {
-        int X = NAV_W + 28, Y = 14, VW = W - 180, VH = H - 28;
+        int X = NAV_W, Y = 0, VW = W - NAV_W, VH = H;
         Color sub = day ? color(86, 90, 98) : color(160, 172, 190);
         Color idleFg = day ? color(32, 32, 36) : light();
-        addRR(X, Y, VW, VH, 0, screenBg());
+        boolean idleIdle = !connected && !connecting && connError.isEmpty();
+        addRR(X, Y, VW, VH, 0, idleIdle ? (day ? color(52, 70, 86) : color(20, 30, 48)) : screenBg());
+        if (idleIdle) addSceneBackground(X, Y, VW, VH, !day);
         // 实时画面同样铺满区域，按底部对齐裁掉上方多余部分，避免两侧留黑边并保住底部时间水印
         addVideoLayer(X, Y, VW, VH, true);
         addShapeLayer(shapes.size()); // 视频之上的胶囊/按钮，避免被实时画面盖住
@@ -1148,11 +1153,11 @@ final class DvrPage {
             addRR(rx, ry, rw, rh, 29, accent());
             addClickable("Reconnect", "重新连接", rx, ry, rw, rh, 23, accentFg(), 1, this::confirmConnect, FONT_BOLD);
         } else {
-            int bigW = 264, bigH = 74, bigX = X + (VW - bigW) / 2, bigY = cy - 18;
-            label("IdleTitle", "行车记录仪未连接", X, cy - 136, VW, 48, 32, idleFg, 1, 1, FONT_BOLD);
-            label("IdleHint", "点击下方按钮连接", X, cy - 88, VW, 32, 20, sub, 1);
-            addRR(bigX, bigY, bigW, bigH, 37, accent());
-            addClickable("ConnectBig", "点击连接", bigX, bigY, bigW, bigH, 26, accentFg(), 1, this::startConnect, FONT_BOLD);
+            int bigW = 216, bigH = 58, bigX = X + (VW - bigW) / 2, bigY = cy + 12;
+            label("IdleTitle", "行车记录仪未连接", X, cy - 108, VW, 44, 28, color(245, 247, 250), 1, 1, FONT_BOLD);
+            label("IdleHint", "连接后可查看实时画面与管理录像", X, cy - 62, VW, 36, 24, color(227, 233, 241), 1);
+            addRR(bigX, bigY, bigW, bigH, 29, accent());
+            addClickable("ConnectBig", "连接记录仪", bigX, bigY, bigW, bigH, 21, accentFg(), 1, this::startConnect, FONT_BOLD);
         }
     }
 
@@ -1183,6 +1188,51 @@ final class DvrPage {
         } catch (Throwable ignored) {}
     }
 
+    private static final long WIFI_KEEP_GRACE_MS = 90000L;
+    private static final Object WIFI_GRACE_LOCK = new Object();
+    private static java.util.concurrent.ScheduledFuture<?> wifiGraceFuture;
+
+    private static java.util.concurrent.atomic.AtomicLong wifiGraceToken() {
+        synchronized (System.getProperties()) {
+            Object o = System.getProperties().get("dvr.wifi.graceToken");
+            if (o instanceof java.util.concurrent.atomic.AtomicLong) return (java.util.concurrent.atomic.AtomicLong) o;
+            java.util.concurrent.atomic.AtomicLong a = new java.util.concurrent.atomic.AtomicLong();
+            System.getProperties().put("dvr.wifi.graceToken", a);
+            return a;
+        }
+    }
+
+    private static void cancelWifiGrace() {
+        wifiGraceToken().incrementAndGet();
+        synchronized (WIFI_GRACE_LOCK) {
+            if (wifiGraceFuture != null) {
+                wifiGraceFuture.cancel(false);
+                wifiGraceFuture = null;
+            }
+        }
+    }
+
+    /** 退出页面/断开预览后热点关联保留 90 秒：期间再次连接直接复用，避免记录仪 AP 重新握手造成的 6–10 秒波动。 */
+    private static void scheduleWifiDisconnect(final DvrAdapter d) {
+        final java.util.concurrent.atomic.AtomicLong token = wifiGraceToken();
+        final long mine = token.incrementAndGet();
+        synchronized (WIFI_GRACE_LOCK) {
+            if (wifiGraceFuture != null) wifiGraceFuture.cancel(false);
+            wifiGraceFuture = DvrAgent.sharedScheduled("dvr.agent.wifi-grace", "DvrWifiGrace")
+                    .schedule(() -> {
+                        if (token.get() != mine) return;
+                        synchronized (WIFI_GRACE_LOCK) { wifiGraceFuture = null; }
+                        try {
+                            d.wifiDisconnect();
+                            DvrAgent.log("DVR_WIFI_GRACE_DISCONNECT");
+                        } catch (Throwable error) {
+                            DvrAgent.log("DVR_WIFI_GRACE_ERR " + error);
+                        }
+                    }, WIFI_KEEP_GRACE_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+            DvrAgent.log("DVR_WIFI_GRACE_KEEP ms=" + WIFI_KEEP_GRACE_MS);
+        }
+    }
+
     private void startConnect() {
         if (connecting || connected) return;
         connError = "";
@@ -1197,6 +1247,7 @@ final class DvrPage {
     private void confirmConnect() {
         overlayConnect = false;
         if (connecting || connected) return;
+        cancelWifiGrace();
         connecting = true;
         connError = "";
         hbFails = 0;
@@ -1394,7 +1445,7 @@ final class DvrPage {
         liveFrame = null;
         liveFrameShown = false;
         stopLiveStream();
-        if (hadLink) NET.execute(() -> dvr.wifiDisconnect());
+        if (hadLink) scheduleWifiDisconnect(dvr);
         rebuild();
     }
 
@@ -1838,7 +1889,7 @@ final class DvrPage {
         if (list.length == 0) { playerIndex = -1; return; }
         int idx = Math.min(playerIndex, list.length - 1);
         String name = list[idx];
-        int X = NAV_W + 28, Y = 24, VW = W - 192, VH = H - 48;
+        int X = NAV_W, Y = 0, VW = W - NAV_W, VH = H;
         Color sub = color(170, 180, 196);
 
         int vx, vy, vw, vh;
@@ -1850,7 +1901,7 @@ final class DvrPage {
             // 视频页保持直角满铺，避免底层圆角在画面上下露出小圆弧边
             addRR(vx, vy, vw, vh, 0, screenBg());
         }
-        addMediaLayer(vx, vy, vw, vh, playFullscreen || !playerIsPhoto);
+        addMediaLayer(vx, vy, vw, vh, true);
         addShapeLayer(shapes.size()); // 视频之上再铺一层按钮/胶囊底色，避免全屏时被视频盖住
         int cx = vx + vw / 2, cy = vy + vh / 2;
 
@@ -2106,6 +2157,11 @@ private void buildChoicePopup() {
             this.cr = 0; this.cg = 0; this.cb = 0;
             this.pw = pw; this.ph = ph; this.pixels = pixels;
         }
+        Shape(int x, int y, int w, int h, int pw, int ph, byte[] pixels, boolean scaled) {
+            this.kind = scaled ? 4 : 3; this.x = x; this.y = y; this.w = w; this.h = h; this.r = 0;
+            this.cr = 0; this.cg = 0; this.cb = 0;
+            this.pw = pw; this.ph = ph; this.pixels = pixels;
+        }
     }
 
     private void addRR(int x, int y, int w, int h, int r, Color color) {
@@ -2114,6 +2170,75 @@ private void buildChoicePopup() {
 
     private void addCircle(int cx, int cy, int radius, Color color) {
         shapes.add(new Shape(1, cx - radius, cy - radius, radius * 2, radius * 2, radius, color));
+    }
+
+    /** 未连接页的虚拟道路底图：渐变天空 + 透视路面 + 中线；按 2 倍像素生成，交给 GPU 缩放抗锯齿。 */
+    private void addSceneBackground(int x, int y, int w, int h, boolean night) {
+        byte[] px = scenePixels(w, h, night);
+        shapes.add(new Shape(x, y, w, h, w * SCENE_SS, h * SCENE_SS, px, true));
+    }
+
+    private static synchronized byte[] scenePixels(int w, int h, boolean night) {
+        byte[] cached = night ? sceneNightPixels : sceneDayPixels;
+        int sw = w * SCENE_SS, sh = h * SCENE_SS;
+        if (cached != null && cached.length == sw * sh * 4) return cached;
+        int topR, topG, topB, botR, botG, botB, roadR, roadG, roadB, lineR, lineG, lineB;
+        if (night) {
+            topR = 20; topG = 30; topB = 48;
+            botR = 68; botG = 88; botB = 114;
+            roadR = 36; roadG = 44; roadB = 56;
+            lineR = 196; lineG = 178; lineB = 126;
+        } else {
+            topR = 52; topG = 70; topB = 86;
+            botR = 120; botG = 120; botB = 120;
+            roadR = 72; roadG = 78; roadB = 84;
+            lineR = 205; lineG = 190; lineB = 140;
+        }
+        byte[] px = new byte[sw * sh * 4];
+        double roadTop = sh * 0.54;
+        double lineTop = sh * 0.56;
+        double centerX = sw * 0.5;
+        int idx = 0;
+        for (int yy = 0; yy < sh; yy++) {
+            double t = yy / (double) (sh - 1);
+            int br = (int) (topR + (botR - topR) * t);
+            int bg = (int) (topG + (botG - topG) * t);
+            int bb = (int) (topB + (botB - topB) * t);
+            double roadHalf = yy >= roadTop
+                    ? sw * (0.06 + 0.30 * ((yy - roadTop) / Math.max(1.0, sh - roadTop))) : -1;
+            double lineHalf = yy >= lineTop
+                    ? sw * (0.005 + 0.010 * ((yy - lineTop) / Math.max(1.0, sh - lineTop))) : -1;
+            for (int xx = 0; xx < sw; xx++) {
+                int r = br, g = bg, b = bb;
+                double dx = Math.abs(xx + 0.5 - centerX);
+                if (roadHalf > 0) {
+                    double cov = clamp01(roadHalf - dx + 0.5);
+                    if (cov > 0) {
+                        r = (int) Math.round(br + (roadR - br) * cov);
+                        g = (int) Math.round(bg + (roadG - bg) * cov);
+                        b = (int) Math.round(bb + (roadB - bb) * cov);
+                    }
+                }
+                if (lineHalf > 0) {
+                    double cov = clamp01(lineHalf - dx + 0.5);
+                    if (cov > 0) {
+                        r = (int) Math.round(r + (lineR - r) * cov);
+                        g = (int) Math.round(g + (lineG - g) * cov);
+                        b = (int) Math.round(b + (lineB - b) * cov);
+                    }
+                }
+                px[idx++] = (byte) r;
+                px[idx++] = (byte) g;
+                px[idx++] = (byte) b;
+                px[idx++] = (byte) 255;
+            }
+        }
+        if (night) sceneNightPixels = px; else sceneDayPixels = px;
+        return px;
+    }
+
+    private static double clamp01(double v) {
+        return v < 0 ? 0 : (v > 1 ? 1 : v);
     }
 
     private static final class ShapeLayerUI implements WidgetUI {
@@ -2167,7 +2292,7 @@ private void buildChoicePopup() {
                 Shape s = shapes.get(si);
                 try {
                     int x = ox + s.x, y = oy + s.y, sw = s.w, sh = s.h;
-                    if (s.kind == 3) {
+                    if (s.kind == 3 || s.kind == 4) {
                         if (s.pixels == null || s.pw <= 0 || s.ph <= 0) continue;
                         if (bitmaps == null) bitmaps = new java.util.IdentityHashMap<Shape, ImageDrawable>();
                         ImageDrawable img = bitmaps.get(s);
@@ -2184,6 +2309,10 @@ private void buildChoicePopup() {
                         }
                         img.setDestinationX(x);
                         img.setDestinationY(y);
+                        if (s.kind == 4) {
+                            img.setDestinationWidth(sw);
+                            img.setDestinationHeight(sh);
+                        }
                         img.draw();
                         continue;
                     }
@@ -2569,4 +2698,9 @@ private void buildChoicePopup() {
         return new Color(new Color4b(r, g, b));
     }
 }
+
+
+
+
+
 
