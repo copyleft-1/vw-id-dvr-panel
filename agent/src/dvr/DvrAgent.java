@@ -84,6 +84,9 @@ public final class DvrAgent {
     private static DvrPage page;
     private static KeyAdapter homeKeyListener;
     private static String baseDir = "";
+    private static final Path HIDE_FLAG = Paths.get("/data/control-panel/hide-dvr.flag");
+    private static final String VISIBILITY_WATCHER_PROP = "dvr.visibilityWatcher";
+    private static Boolean lastNativeHidden;
 
     /** 资源文件（图标、背景图等）的 file:// URI，资源与 dvr-agent.jar 放在同一目录。 */
     static String resourceUri(String name) {
@@ -141,7 +144,15 @@ public final class DvrAgent {
         baseDir = Paths.get(jar).toAbsolutePath().getParent().toString();
         if (!Files.isRegularFile(icon)) throw new IllegalStateException("DVR icon is missing");
         String iconUri = icon.toUri().toASCIIString();
-        if (entry != null && entry.isRegistered()) return verify(filter, iconUri);
+        boolean hidden = Files.exists(HIDE_FLAG);
+        if (entry != null && entry.isRegistered()) {
+            startVisibilityWatcher();
+            if (hidden) {
+                applyNativeVisibility(true);
+                return hiddenResult(filter, iconUri);
+            }
+            return verify(filter, iconUri);
+        }
         if (entry == null && find(dictionary.getCioIntents(ACTION), INTENT) != null) throw new IllegalStateException("Intent already registered");
         if (entry == null) {
             entry = service(AppFrameworkCioFactory.class).createCio(DEFINITION)
@@ -155,13 +166,52 @@ public final class DvrAgent {
                     });
             entry.setCustomTextOfVisualization(TITLE);
             entry.setCustomDynamicImage(new org.dsi.ifc.global.ResourceLocator(iconUri));
-            entry.setAvailable(true);
-            entry.setVisible(true);
+            entry.setAvailable(!hidden);
+            entry.setVisible(!hidden);
         }
-        String result = verify(filter, iconUri);
+        startVisibilityWatcher();
         startHomeKeyListener();
         // 不启用 watchdog：HMI 自己切主菜单/设置向导时由 HMI 接管屏幕，避免把页面反复顶回来
-        return result;
+        return hidden ? hiddenResult(filter, iconUri) : verify(filter, iconUri);
+    }
+
+    private static String hiddenResult(String filter, String iconUri) {
+        return "MENU_REGISTERED id=" + entry.getCioIntentId()
+                + " filter=" + filter + " icon=" + (iconUri != null) + " hidden=true";
+    }
+
+    /** 网页端 Control Panel 通过 flag 文件控制行车记录仪是否在应用网格中显示。 */
+    private static void startVisibilityWatcher() {
+        Object old = System.getProperties().get(VISIBILITY_WATCHER_PROP);
+        if (old instanceof java.util.concurrent.Future) {
+            try { ((java.util.concurrent.Future<?>) old).cancel(false); } catch (Throwable ignored) {}
+        }
+        java.util.concurrent.ScheduledFuture<?> future = WORKERS.scheduleWithFixedDelay(() -> {
+            try {
+                boolean hidden = Files.exists(HIDE_FLAG);
+                if (entry != null && entry.isRegistered()) later(() -> applyNativeVisibility(hidden));
+            } catch (Throwable error) {
+                log("NATIVE_VISIBILITY_ERROR " + error);
+            }
+        }, 500, 1000, TimeUnit.MILLISECONDS);
+        System.getProperties().put(VISIBILITY_WATCHER_PROP, future);
+    }
+
+    private static void applyNativeVisibility(boolean hidden) {
+        if (entry == null) return;
+        try {
+            if (lastNativeHidden != null && lastNativeHidden.booleanValue() == hidden) return;
+            lastNativeHidden = Boolean.valueOf(hidden);
+            entry.setAvailable(!hidden);
+            entry.setVisible(!hidden);
+            log("NATIVE_VISIBILITY hidden=" + hidden);
+            if (hidden && page != null) {
+                try { page.close(); } catch (Throwable ignored) {}
+                page = null;
+            }
+        } catch (Throwable error) {
+            log("NATIVE_VISIBILITY_APPLY_ERROR " + error);
+        }
     }
 
     /** 监听系统主页/菜单硬键：即使触摸层拦截不到物理按键，也能在按下时收起覆盖页。 */
