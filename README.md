@@ -6,9 +6,9 @@
 | --- | --- | --- | --- |
 | ![实时画面·日间](docs/screenshots/dvr-live.png) | ![实时画面·夜间](docs/screenshots/dvr-live-night.png) | ![我的文件](docs/screenshots/dvr-files.png) |
 
-| 回放 | 设置 |
+| 回放（文件选择） | 设置 |
 | --- | --- |
-| ![回放](docs/screenshots/dvr-playback.png) | ![设置](docs/screenshots/dvr-settings.png) |
+| ![回放·文件选择](docs/screenshots/dvr-playback.png) | ![设置](docs/screenshots/dvr-settings.png) |
 
 **车机原生 HMI 插件**（`agent/src/dvr/`）：通过 Java agent 注入 HMI JVM，在应用网格中注册「行车记录仪」原生页面，负责连接记录仪热点、实时流预览、文件回放、照片和设置。采用车机原生应用设计风格，页面支持跟随车机主题强调色和日间/夜间模式自动配色（设置中另有手动「日间模式」开关），左侧栏底部设计了关闭软件的按钮。
 
