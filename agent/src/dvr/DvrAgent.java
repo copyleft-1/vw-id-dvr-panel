@@ -84,11 +84,6 @@ public final class DvrAgent {
     private static DvrPage page;
     private static KeyAdapter homeKeyListener;
     private static String baseDir = "";
-    private static final Path HIDE_FLAG = Paths.get("/data/control-panel/native-dvr.hidden");
-    private static final String VISIBILITY_WATCHER_PROP = "dvr.visibilityWatcher";
-    private static final String VISIBILITY_SERVER_PROP = "dvr.visibilityServer";
-    private static java.net.ServerSocket visibilityServer;
-    private static Boolean lastNativeHidden;
     private static String installedJar = "";
 
     /** 资源文件（图标、背景图等）的 file:// URI，资源与 dvr-agent.jar 放在同一目录。 */
@@ -149,18 +144,7 @@ public final class DvrAgent {
         baseDir = Paths.get(jar).toAbsolutePath().getParent().toString();
         if (!Files.isRegularFile(icon)) throw new IllegalStateException("DVR icon is missing");
         String iconUri = icon.toUri().toASCIIString();
-        boolean hidden = Files.exists(HIDE_FLAG);
-        lastNativeHidden = Boolean.valueOf(hidden);
-        startVisibilityWatcher();
         startHomeKeyListener();
-        if (hidden) {
-            if (entry != null && entry.isRegistered()) {
-                ContentInformationObject old = entry;
-                entry = null;
-                old.unregister();
-            }
-            return hiddenResult(filter, iconUri);
-        }
         if (entry != null && entry.isRegistered()) return verify(filter, iconUri);
         if (entry == null && find(dictionary.getCioIntents(ACTION), INTENT) != null) throw new IllegalStateException("Intent already registered");
         if (entry == null) {
@@ -182,12 +166,7 @@ public final class DvrAgent {
         return verify(filter, iconUri);
     }
 
-    private static String hiddenResult(String filter, String iconUri) {
-        return "MENU_REGISTERED" + (entry != null ? " id=" + entry.getCioIntentId() : "")
-                + " filter=" + filter + " icon=" + (iconUri != null) + " hidden=true";
-    }
-
-    /** 清理旧版本留下的轮询/监听资源，避免热更新后旧逻辑继续跑。 */
+    /** 清理旧版本留下的轮询/显隐监听资源，避免热更新后旧逻辑继续跑。 */
     private static void cleanupLegacyWatchers() {
         try {
             for (String key : new String[]{"dvr.agent.worker", "dvr.agent.worker.v70"}) {
@@ -199,85 +178,18 @@ public final class DvrAgent {
                     ex.shutdownNow();
                 }
             }
-            Object watcher = System.getProperties().get(VISIBILITY_WATCHER_PROP);
+            Object watcher = System.getProperties().remove("dvr.visibilityWatcher");
             if (watcher instanceof java.util.concurrent.Future) {
                 try { ((java.util.concurrent.Future<?>) watcher).cancel(true); } catch (Throwable ignored) {}
             }
             if (watcher instanceof java.nio.file.WatchService) {
                 try { ((java.nio.file.WatchService) watcher).close(); } catch (Throwable ignored) {}
             }
+            Object server = System.getProperties().remove("dvr.visibilityServer");
+            if (server instanceof java.net.ServerSocket) {
+                try { ((java.net.ServerSocket) server).close(); } catch (Throwable ignored) {}
+            }
         } catch (Throwable ignored) {}
-    }
-
-    /** 网页端 Control Panel 写入 flag 后通过本地 TCP 直接通知，立即切换显隐；不做轮询。 */
-    private static void startVisibilityWatcher() {
-        try {
-            if (visibilityServer != null && !visibilityServer.isClosed()) return;
-            Object old = System.getProperties().get(VISIBILITY_SERVER_PROP);
-            if (old instanceof java.net.ServerSocket) {
-                try { ((java.net.ServerSocket) old).close(); } catch (Throwable ignored) {}
-            }
-            final java.net.ServerSocket server = new java.net.ServerSocket(18082, 5, java.net.InetAddress.getByName("127.0.0.1"));
-            visibilityServer = server;
-            System.getProperties().put(VISIBILITY_SERVER_PROP, server);
-            Thread thread = new Thread(() -> {
-                while (true) {
-                    try (java.net.Socket socket = server.accept()) {
-                        try {
-                            socket.setSoTimeout(300);
-                            byte[] buf = new byte[64];
-                            socket.getInputStream().read(buf);
-                        } catch (Throwable ignored) {}
-                    } catch (Throwable error) {
-                        if (server.isClosed()) return;
-                        log("NATIVE_NOTIFY_ERROR " + error);
-                        continue;
-                    }
-                    boolean hidden = Files.exists(HIDE_FLAG);
-                    later(() -> applyNativeVisibility(hidden));
-                }
-            }, "DvrVisibilityNotify");
-            thread.setDaemon(true);
-            thread.start();
-            boolean now = Files.exists(HIDE_FLAG);
-            if (lastNativeHidden != null && lastNativeHidden.booleanValue() != now) {
-                later(() -> applyNativeVisibility(now));
-            }
-        } catch (Throwable error) {
-            log("NATIVE_NOTIFY_INIT_ERROR " + error);
-        }
-    }
-
-    private static void applyNativeVisibility(boolean hidden) {
-        try {
-            if (lastNativeHidden != null && lastNativeHidden.booleanValue() == hidden) return;
-            if (hidden) {
-                if (page != null) {
-                    try { page.close(); } catch (Throwable ignored) {}
-                    page = null;
-                }
-                if (entry != null) {
-                    ContentInformationObject old = entry;
-                    entry = null;
-                    if (old.isRegistered()) old.unregister();
-                }
-                lastNativeHidden = Boolean.TRUE;
-                log("NATIVE_VISIBILITY hidden=true");
-            } else {
-                if (entry == null || !entry.isRegistered()) {
-                    if (installedJar.isEmpty()) return;
-                    String result = install(installedJar);
-                    log("NATIVE_VISIBILITY hidden=false " + result);
-                } else {
-                    lastNativeHidden = Boolean.FALSE;
-                    entry.setAvailable(true);
-                    entry.setVisible(true);
-                    log("NATIVE_VISIBILITY hidden=false");
-                }
-            }
-        } catch (Throwable error) {
-            log("NATIVE_VISIBILITY_APPLY_ERROR " + error);
-        }
     }
 
     /** 监听系统主页/菜单硬键：即使触摸层拦截不到物理按键，也能在按下时收起覆盖页。 */
