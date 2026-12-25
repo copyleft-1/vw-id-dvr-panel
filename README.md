@@ -1,81 +1,93 @@
 # 行车记录仪（dvr-panel）
 
+车机原生 HMI 插件（`agent/src/dvr/`）：通过 Java Agent 注入 HMI JVM，在应用网格注册「行车记录仪」原生页面，支持连接记录仪热点、实时画面、录像文件列表与缩略图、视频回放、照片和设置。
+
+页面跟随车机主题强调色和日间/夜间模式自动配色，左侧栏底部提供关闭按钮。使用前请先阅读 [DISCLAIMER.md](DISCLAIMER.md)。
+
+> 本仓库不包含原厂 `hmi.jar`、`osgi.jar`、固件或车辆私有数据。部署需要自行在车机上完成并承担风险。
+
 ## 效果示意图
 
-| 实时画面（日间） | 实时画面（夜间） | 我的文件 |
-| --- | --- | --- | --- |
-| ![实时画面·日间](docs/screenshots/dvr-live.png) | ![实时画面·夜间](docs/screenshots/dvr-live-night.png) | ![我的文件](docs/screenshots/dvr-files.png) |
+| 实时画面（日间） | 实时画面（夜间） |
+| --- | --- |
+| ![实时画面·日间](docs/screenshots/dvr-live.png) | ![实时画面·夜间](docs/screenshots/dvr-live-night.png) |
 
 | 回放（文件选择） | 设置 |
 | --- | --- |
 | ![回放·文件选择](docs/screenshots/dvr-playback.png) | ![设置](docs/screenshots/dvr-settings.png) |
 
-**车机原生 HMI 插件**（`agent/src/dvr/`）：通过 Java agent 注入 HMI JVM，在应用网格中注册「行车记录仪」原生页面，负责连接记录仪热点、实时流预览、文件回放、照片和设置。采用车机原生应用设计风格，页面支持跟随车机主题强调色和日间/夜间模式自动配色（设置中另有手动「日间模式」开关），左侧栏底部设计了关闭软件的按钮。
+## 功能概览
 
+- **实时画面**：连接记录仪热点后自动拉取实时流，支持全屏预览。
+- **回放 / 文件列表**：按普通录像、紧急录像、照片分类浏览，支持排序和翻页；缩略图在打开列表后后台异步加载并缓存，不阻塞连接。
+- **回放播放器**：支持播放/暂停、上一段/下一段、全屏和照片查看。
+- **设置**：按 `SettingsSchema` 动态渲染，支持开关项、选项项、存储卡信息和设备状态。
+- **主题**：自动跟随车机日间/夜间模式和氛围灯强调色。
 
-使用前请先阅读 [DISCLAIMER.md](DISCLAIMER.md)。**本仓库不包含原厂 `hmi.jar`、`osgi.jar`、固件或车辆私有数据，部署需要自己在车机上完成并自行承担风险。**
+## 占位符与配置
 
-## 需要自己填写的占位符
+源码中的记录仪热点信息需要自行替换：
 
-- `DDPAI_MINI3S_XXXX`：替换成你的记录仪热点 SSID（在 `agent/src/dvr/DdpaiClient.java` 中搜索；页面通过适配器 `ssidText()` 获取）
-- `CHANGE_ME`：替换成你的记录仪热点密码（在 `agent/src/dvr/DdpaiClient.java` 中搜索）
+- `DDPAI_MINI3S_XXXX`：记录仪热点 SSID
+- `CHANGE_ME`：记录仪热点密码
 
-> 原生 HMI 插件也支持安装时配置：把 `ssid=你的热点`、`pass=你的密码` 写入车机 `/data/dvr-panel-agent/dvr.conf`（每行一项，权限建议 600），`DdpaiClient` 启动时会优先读取该文件，无需重新编译 JAR。`deploy/install.sh` 的 `--ssid` / `--pass` 参数会自动生成该文件。
+也可以不重新编译，直接把配置写到车机 `/data/dvr-panel-agent/dvr.conf`（每行一项，权限建议 `600`）：
+
+```ini
+ssid=你的记录仪热点
+pass=你的热点密码
+```
+
+`DdpaiClient` 启动时会优先读取该文件；`deploy/install.sh` 的 `--ssid` / `--pass` 参数会自动生成它。
 
 ## 编译
 
-### HMI Java Agent
-
-需要自行准备对应车机版本的 `hmi.jar` 和 `osgi.jar`（放到自己的本地目录并通过 `-cp` 指定，不要提交到仓库）：
+需要自行准备对应车机版本的 `hmi.jar` 和 `osgi.jar`（放在本地目录并通过 `-cp` 指定，不要提交到仓库）：
 
 ```powershell
 javac --release 8 -encoding UTF-8 -cp "hmi.jar;osgi.jar" -d agent/build/classes agent/src/dvr/*.java
 jar cfm agent/dvr-agent.jar agent/MANIFEST.MF -C agent/build/classes .
 ```
 
-`agent/MANIFEST.MF` 已声明 `Premain-Class` / `Agent-Class`，用于挂载到 HMI 进程。仓库内的 `deploy/dvr-agent.jar` 和 `agent/dvr-agent.jar` 是用上述源码构建的版本。部署脚本见 `deploy/`，通常需要把包、`dvr.png` 放到车机 `/data/dvr-panel-agent/` 并通过开机脚本或服务注入；注入后 HMI 重启才会加载新包。具体目录和重启方式请按自己的车机调整。
+`agent/MANIFEST.MF` 已声明 `Premain-Class` / `Agent-Class`。仓库内的 `agent/dvr-agent.jar` 和 `deploy/dvr-agent.jar` 是当前源码构建的版本。
 
-### 车机原生安装脚本
+## 安装到车机
 
-编译出 `dvr-agent.jar` 后，把 `deploy/install.sh`、`deploy/boot.sh`、`deploy/run.sh`、`deploy/manifest`、`deploy/attach-loader.jar`、`deploy/dvr.png` 和 `dvr-agent.jar` 放到同一目录，在车机上用 root 执行：
+### 脚本安装
+
+把 `deploy/install.sh`、`deploy/boot.sh`、`deploy/run.sh`、`deploy/manifest`、`deploy/attach-loader.jar`、`deploy/dvr.png` 和 `dvr-agent.jar` 放到车机同一目录，使用 root 执行：
 
 ```sh
 sh install.sh --ssid "你的记录仪热点" --pass "你的热点密码"
-# 或者先只装文件，之后再写 /data/dvr-panel-agent/dvr.conf
+# 或者只安装文件，之后再写 /data/dvr-panel-agent/dvr.conf
 sh install.sh
 ```
 
-脚本会备份旧文件，把插件安装到 `/data/dvr-panel-agent/`，并注册 `/data/vwhub/plugins/80-dvr-panel/{manifest,run.sh}`。重启车机后生效，或执行 `/bin/sh /data/dvr-panel-agent/boot.sh &` 立即注入。`--start` 可在安装后自动后台执行一次注入器。
+脚本会备份旧文件，安装到 `/data/dvr-panel-agent/`，并注册 `/data/vwhub/plugins/80-dvr-panel/{manifest,run.sh}`。重启车机后生效，或执行 `/bin/sh /data/dvr-panel-agent/boot.sh &` 立即注入。
 
-也可以只上传单文件 `deploy/install-dvr-native.sh` 到车机（已内置当前 `dvr-agent.jar`、`attach-loader.jar`、图标和启动脚本），直接执行：
+也可以只上传单文件 `deploy/install-dvr-native.sh`（已内置当前 `dvr-agent.jar`、`attach-loader.jar`、图标和启动脚本），直接执行：
 
 ```sh
 sh install-dvr-native.sh --ssid "你的记录仪热点" --pass "你的热点密码"
 ```
 
+## 目录结构
+
+- `agent/src/dvr/`：原生 HMI 插件源码（`DvrPage` 界面、`DvrAdapter` 适配接口、`DdpaiClient` 盯盯拍实现、`DvrAgent` 注入入口）
+- `agent/make-plugin-car.ps1`：插件图片生成脚本
+- `deploy/`：车机安装、启动、注入脚本及插件图标
+- `ref/ddpai-protocol.md`：记录仪 HTTP/TCP 接口调研记录
+- `docs/screenshots/`：界面效果图
+
 ## 通用适配器与设置 schema
 
-原生 HMI 页面只依赖 `agent/src/dvr/DvrAdapter.java`，不绑定具体品牌：
+`DvrPage` 只依赖 `agent/src/dvr/DvrAdapter.java`，不绑定具体品牌：
 
-- `DvrAdapter`：定义连接/断开热点、设备信息、文件列表、实时流、回放、照片、拍照/紧急录像、删除和设置读写等通用能力；共享模型 `Info`、`Lists`、`Photo`、`LiveStream`、`FilePlayer`、`SettingsSchema` 也在接口内。
-- `DdpaiClient`：盯盯拍 MINI3S 的当前参考实现（原 `DvrClient`）。品牌相关的 IP、热点连接脚本、CGI 路径、RTSP 流和 gstreamer 管线都集中在这里。
-- `DvrPage`：通用原生界面。设置页不写死字段，而是按 `fetchSettings()` 返回的 `SettingsSchema` 动态渲染：
+- `DvrAdapter`：定义热点连接、设备信息、文件列表、缩略图、实时流、回放、照片、删除和设置读写等能力。
+- `DdpaiClient`：盯盯拍 MINI3S 参考实现，品牌相关的 IP、热点脚本、CGI 路径、RTSP 流和 gstreamer 管线集中在这里。
+- `DvrPage`：通用原生界面。设置页按 `fetchSettings()` 返回的 `SettingsSchema` 动态渲染：
   - `toggle`：开关项，点击后在 `on/off` 间切换；
-  - `choice`：单选项，点击弹出选项列表；
-  - 每个 `SettingItem` 有 `key/label/type/value/options/hint`，显示值通过 `displayValue()` 映射；保存时调用 `saveSetting(key, value)`。
+  - `choice`：选项项，点击弹出选项列表；
+  - 每个 `SettingItem` 包含 `key/label/type/value/options/hint`，显示值通过 `displayValue()` 映射，保存时调用 `saveSetting(key, value)`。
 
-### 新增其他品牌（例如海康威视）
-
-1. 新建 `XxxClient implements DvrAdapter`，按该品牌协议实现 `wifiConnect`、`fetchInfo`、`fetchLists`、`fetchSettings`、`saveSetting`、`createLiveStream`、`createFilePlayer`、`fetchPhoto`、`deleteEvent` 等方法。
-2. 在 `fetchSettings()` 中把该品牌支持的设置项组装成 `SettingsSchema`（不支持或未知的项直接不返回，页面自动隐藏）。
-3. 在 `saveSetting()` 中把通用 item key 映射到该品牌的实际接口字段和值类型。
-4. 修改 `DvrAdapter.create()` 返回新实现即可，`DvrPage` 不需要改品牌逻辑。
-
-> 不同品牌支持的设置项并不统一（录制声音、水印、分辨率、循环时长、灵敏度等只是概念通用），实际字段名、枚举值、接口和是否支持都要以对应适配器为准；多镜头、专属功能等扩展项可在自己的 schema 中增加。
-
-## 目录
-
-- `agent/src/dvr/`：行车记录仪原生 HMI 插件源码
-- `agent/make-plugin-car.ps1`：插件图片生成脚本（运行前先把 `car-photo-wide-s.jpg` 放到 `agent/`）
-- `deploy/`：车机侧安装脚本 `install.sh`、单文件自包含版 `install-dvr-native.sh`、启动/注入脚本 `boot.sh`、`run.sh`、`manifest`、`attach-loader.jar` 和插件图标 `dvr.png`
-- `ref/ddpai-protocol.md`：记录仪 HTTP/TCP 接口调研记录
+新增其他品牌时，实现自己的 `XxxClient implements DvrAdapter`，把设置项组装成 `SettingsSchema` 并完成 `saveSetting()` 映射，最后修改 `DvrAdapter.create()` 返回新实现即可，`DvrPage` 不需要改品牌逻辑。
