@@ -1,12 +1,12 @@
 # 行车记录仪（dvr-panel）
 
-## 效果截图
+## 效果示意图
 
-| 实时画面（日间） | 实时画面（夜间） | 我的文件 | 设置 |
+| 实时画面（日间） | 实时画面（夜间） | 我的文件 |
 | --- | --- | --- | --- |
-| ![实时画面·日间](docs/screenshots/dvr-live.png) | ![实时画面·夜间](docs/screenshots/dvr-live-night.png) | ![我的文件](docs/screenshots/dvr-files.png) | ![设置](docs/screenshots/dvr-settings.png) |
+| ![实时画面·日间](docs/screenshots/dvr-live.png) | ![实时画面·夜间](docs/screenshots/dvr-live-night.png) | ![我的文件](docs/screenshots/dvr-files.png) |
 
-**车机原生 HMI 插件**（`agent/src/dvr/`）：通过 Java agent 注入 HMI JVM，在应用网格中注册「行车记录仪」原生页面，负责连接记录仪热点、实时流预览、文件回放、照片和设置。页面支持跟随车机主题强调色和日间/夜间模式自动配色（设置中另有手动「日间模式」开关），左侧栏底部用电源图标关闭页面。
+**车机原生 HMI 插件**（`agent/src/dvr/`）：通过 Java agent 注入 HMI JVM，在应用网格中注册「行车记录仪」原生页面，负责连接记录仪热点、实时流预览、文件回放、照片和设置。采用车机原生应用设计风格，页面支持跟随车机主题强调色和日间/夜间模式自动配色（设置中另有手动「日间模式」开关），左侧栏底部设计了关闭软件的按钮。
 
 
 使用前请先阅读 [DISCLAIMER.md](DISCLAIMER.md)。**本仓库不包含原厂 `hmi.jar`、`osgi.jar`、固件或车辆私有数据，部署需要自己在车机上完成并自行承担风险。**
