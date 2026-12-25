@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.List;
 import java.util.Locale;
@@ -359,6 +360,18 @@ final class DvrPage {
     private String[] eventFiles = new String[0];
     private String[] photoFiles = new String[0];
     private final Map<String, String> fileIdx = new HashMap<String, String>();
+    // 文件列表缩略图：按需异步抓取，LRU 缓存，不参与连接流程
+    private final Object thumbLock = new Object();
+    private final Map<String, DvrAdapter.Photo> thumbCache = new LinkedHashMap<String, DvrAdapter.Photo>(32, 0.75f, true) {
+        protected boolean removeEldestEntry(Map.Entry<String, DvrAdapter.Photo> eldest) { return size() > 24; }
+    };
+    private final Set<String> thumbTried = new HashSet<String>();
+    private final ExecutorService thumbExec = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "DvrThumbFetch");
+        t.setDaemon(true);
+        return t;
+    });
+    private final AtomicBoolean thumbRefreshQueued = new AtomicBoolean(false);
     // 设置项完全由 DvrAdapter.fetchSettings() 返回的 schema 驱动
     private DvrAdapter.SettingsSchema settings = new DvrAdapter.SettingsSchema();
     private String resolution = "—";
@@ -782,6 +795,8 @@ final class DvrPage {
         connecting = false;
         stopPlayback();
         stopLiveStream();
+        try { thumbExec.shutdownNow(); } catch (Throwable ignored) {}
+        clearThumbs();
         liveStream = null;
         filePlayer = null;
         if (hadLink) scheduleWifiDisconnect(dvr);
@@ -1268,6 +1283,7 @@ final class DvrPage {
         connError = "";
         hbFails = 0;
         final int gen = ++connGen;
+        clearThumbs();
         rebuild();
         NET.execute(() -> {
             long t0 = System.nanoTime();
@@ -1439,6 +1455,7 @@ final class DvrPage {
         connecting = false;
         hbFails = 0;
         connError = "记录仪连接已断开，请检查电源后重试";
+        clearThumbs();
         liveFrame = null;
         liveFrameShown = false;
         stopLiveStream();
@@ -1458,6 +1475,7 @@ final class DvrPage {
         connError = "";
         recGen++;
         actionMsg = "";
+        clearThumbs();
         liveFrame = null;
         liveFrameShown = false;
         stopLiveStream();
@@ -1652,16 +1670,77 @@ final class DvrPage {
             addSoftShadow(x, y, cardW, cardH, 16, 8, day ? 0.10 : 0.26);
             addCardBox(x, y, cardW, cardH, 16);
             String up = name.toUpperCase(Locale.US);
-            String tag = up.endsWith(".JPG") ? "照片" : (category == 1 ? "紧急录像" : "▶ 录像");
-            label("CardTag" + i, tag, x + 20, y + 16, cardW - 40, 26, 16, muted2(), 0);
+            boolean isPhoto = up.endsWith(".JPG") || up.endsWith(".JPEG");
+            String tag = isPhoto ? "照片" : (category == 1 ? "紧急录像" : "▶ 录像");
+            int thumbX = x + 8, thumbY = y + 8, thumbW = cardW - 16, thumbH = cardH - 92;
+            DvrAdapter.Photo thumb = getThumb(name);
+            if (thumb != null && thumb.rgba != null && thumb.width > 0 && thumb.height > 0) {
+                shapes.add(new Shape(thumbX, thumbY, thumbW, thumbH, thumb.width, thumb.height, thumb.rgba, true));
+            } else {
+                addRR(thumbX, thumbY, thumbW, thumbH, 10, screenBg());
+                requestThumb(name);
+            }
+            int tagW = isPhoto ? 64 : (category == 1 ? 104 : 84);
+            addAlphaRR(x + 16, y + 16, tagW, 26, 13, 20, 24, 30, 150);
+            label("CardTag" + i, tag, x + 24, y + 16, tagW - 16, 26, 15, color(245, 247, 250), 0);
             label("CardTime" + i, prettyTime(name), x + 16, y + cardH - 62, cardW - 32, 32, 24, fg(), 0, 1, FONT_BOLD);
-            String detail = up.endsWith(".JPG") ? "记录仪照片"
+            String detail = isPhoto ? "记录仪照片"
                     : (resolution + " · " + durationLabel(guessDuration(name)));
             label("CardSub" + i, detail, x + 16, y + cardH - 30, cardW - 32, 20, 14, muted2(), 0);
             addClickable("Card" + i, "", x, y, cardW, cardH, 16, fg(), 1, () -> openPlayer(base + cardIndex));
         }
         if (count == 0) {
             label("Empty", connected ? "暂无文件" : "未连接记录仪", px, listTop + 80, pw, 46, 28, muted(), 1);
+        }
+    }
+
+    private DvrAdapter.Photo getThumb(String name) {
+        if (name == null) return null;
+        synchronized (thumbLock) { return thumbCache.get(name); }
+    }
+
+    /** 只给当前列表页按需异步补缩略图；连接、列表、实时流都不等它。 */
+    private void requestThumb(final String name) {
+        if (name == null || name.isEmpty()) return;
+        final int gen = connGen;
+        synchronized (thumbLock) {
+            if (thumbCache.containsKey(name) || !thumbTried.add(name)) return;
+        }
+        try {
+            thumbExec.execute(() -> {
+                if (closed || gen != connGen || !connected) return;
+                if (tab != 1) {
+                    synchronized (thumbLock) { thumbTried.remove(name); }
+                    return;
+                }
+                try {
+                    DvrAdapter.Photo p = dvr.fetchThumb(name, 320, 200);
+                    if (p != null && p.rgba != null && p.width > 0 && p.height > 0) {
+                        if (closed || gen != connGen || !connected) return;
+                        synchronized (thumbLock) { thumbCache.put(name, p); }
+                        queueThumbRefresh();
+                    }
+                } catch (Throwable error) {
+                    DvrAgent.log("DVR_THUMB_ERR " + name + " " + error);
+                }
+            });
+        } catch (Throwable ignored) {}
+    }
+
+    private void queueThumbRefresh() {
+        if (!thumbRefreshQueued.compareAndSet(false, true)) return;
+        TIMER.schedule(() -> {
+            thumbRefreshQueued.set(false);
+            DvrAgent.later(() -> {
+                if (!closed && connected && tab == 1) rebuild();
+            });
+        }, 120, TimeUnit.MILLISECONDS);
+    }
+
+    private void clearThumbs() {
+        synchronized (thumbLock) {
+            thumbCache.clear();
+            thumbTried.clear();
         }
     }
 
@@ -2242,6 +2321,28 @@ private void buildChoicePopup() {
     private void addShadowedTileBox(int x, int y, int w, int h, int r) {
         addSoftShadow(x, y, w, h, r, 6, day ? 0.09 : 0.24);
         addTileBox(x, y, w, h, r);
+    }
+
+    /** 半透明圆角小标签底（缩略图上的“▶ 录像”角标）。 */
+    private void addAlphaRR(int x, int y, int w, int h, int r, int cr, int cg, int cb, int alpha) {
+        if (w <= 0 || h <= 0) return;
+        byte[] px = new byte[w * h * 4];
+        double rad = Math.min(r, Math.min(w, h) / 2.0);
+        double cx = w / 2.0, cy = h / 2.0;
+        for (int yy = 0; yy < h; yy++) {
+            double qy = Math.abs(yy + 0.5 - cy) - (h / 2.0 - rad);
+            for (int xx = 0; xx < w; xx++) {
+                double qx = Math.abs(xx + 0.5 - cx) - (w / 2.0 - rad);
+                double ax = Math.max(qx, 0), ay = Math.max(qy, 0);
+                double dist = Math.sqrt(ax * ax + ay * ay) + Math.min(Math.max(qx, qy), 0) - rad;
+                double cov = Math.max(0.0, Math.min(1.0, 0.5 - dist));
+                if (cov <= 0) continue;
+                int p = (yy * w + xx) * 4;
+                px[p] = (byte) cr; px[p + 1] = (byte) cg; px[p + 2] = (byte) cb;
+                px[p + 3] = (byte) Math.round(alpha * cov);
+            }
+        }
+        shapes.add(new Shape(x, y, w, h, w, h, px));
     }
 
     private void addCircle(int cx, int cy, int radius, Color color) {

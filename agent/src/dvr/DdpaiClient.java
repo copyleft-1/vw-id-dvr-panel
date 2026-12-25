@@ -798,6 +798,63 @@ final class DdpaiClient implements DvrAdapter {
         return decodeJpeg(data, maxW, maxH);
     }
 
+    /** 异步读取列表缩略图：把文件路径中的 SD 段换成 thumb，超时设短，失败不影响连接和播放。 */
+    public DvrAdapter.Photo fetchThumb(String name, int maxW, int maxH) throws Exception {
+        Exception last = null;
+        for (String path : thumbCandidates(name)) {
+            HttpURLConnection conn = null;
+            try {
+                String url = path.startsWith("http://") || path.startsWith("https://")
+                        ? path : FilePlayerImpl.urlFor(path);
+                conn = (HttpURLConnection) new URL(url).openConnection();
+                conn.setConnectTimeout(1500);
+                conn.setReadTimeout(2500);
+                conn.setRequestMethod("GET");
+                int code = conn.getResponseCode();
+                if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
+                byte[] data;
+                try (InputStream in = conn.getInputStream(); java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                    byte[] buf = new byte[8192];
+                    int n, total = 0;
+                    while ((n = in.read(buf)) > 0) {
+                        total += n;
+                        if (total > 2 * 1024 * 1024) throw new IllegalStateException("thumb too large");
+                        out.write(buf, 0, n);
+                    }
+                    data = out.toByteArray();
+                }
+                return decodeJpeg(data, maxW, maxH);
+            } catch (Exception error) {
+                last = error;
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }
+        throw last != null ? last : new IllegalStateException("no thumb candidate");
+    }
+
+    private static String[] thumbCandidates(String name) {
+        String raw = name == null ? "" : name.trim();
+        if (raw.startsWith("http://") || raw.startsWith("https://")) return new String[] { raw };
+        String s = raw;
+        int q = s.indexOf('?');
+        if (q >= 0) s = s.substring(0, q);
+        while (s.startsWith("/")) s = s.substring(1);
+        if (s.startsWith("SD/")) s = "thumb/" + s.substring(3);
+        else if (s.contains("/SD/")) s = s.replace("/SD/", "/thumb/");
+        else if (!s.startsWith("thumb/")) s = "thumb/" + s;
+        java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        out.add(s);
+        String lower = s.toLowerCase(Locale.US);
+        if (lower.endsWith(".mp4")) {
+            String alt = s.substring(0, s.length() - 4) + ".JPG";
+            if (!out.contains(alt)) out.add(alt);
+            alt = s.substring(0, s.length() - 4) + ".jpg";
+            if (!out.contains(alt)) out.add(alt);
+        }
+        return out.toArray(new String[0]);
+    }
+
     private static DvrAdapter.Photo decodeJpeg(byte[] data, int maxW, int maxH) throws Exception {
         java.awt.image.BufferedImage src = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(data));
         if (src == null) throw new IllegalStateException("bad jpeg");

@@ -30,6 +30,7 @@ interface DvrAdapter {
     LiveStream createLiveStream();
     FilePlayer createFilePlayer();
     Photo fetchPhoto(String name, int maxW, int maxH) throws Exception;
+    Photo fetchThumb(String name, int maxW, int maxH) throws Exception;
     String[] listLocalPhotos();
     Photo fetchLocalPhoto(String name, int maxW, int maxH) throws Exception;
     boolean deleteLocalPhoto(String name);
