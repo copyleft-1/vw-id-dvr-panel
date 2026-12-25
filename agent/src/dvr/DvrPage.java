@@ -79,7 +79,7 @@ final class DvrPage {
 
     // 日间 / 夜间两套配色（直接对齐虚拟机原厂 HMI 实测色，主题强调色跟随氛围灯）
     private boolean day;
-    private Color bg() { return day ? color(234, 235, 237) : color(10, 11, 14); }
+    private Color bg() { return day ? color(232, 238, 247) : color(10, 11, 14); }
     private Color card() { return day ? color(246, 247, 249) : color(30, 32, 36); }
     private Color tile() { return day ? color(224, 228, 234) : color(50, 53, 59); }
     private Color tileHi() { return day ? color(205, 212, 223) : color(64, 68, 76); }
@@ -91,6 +91,8 @@ final class DvrPage {
     private Color red() { return day ? color(190, 36, 28) : color(255, 81, 72); }
     private Color green() { return day ? color(22, 126, 76) : color(53, 194, 122); }
     private Color track() { return day ? color(204, 210, 220) : color(62, 66, 74); }
+    private Color divider() { return day ? color(212, 218, 227) : color(66, 70, 78); }
+    private Color iconTile() { return day ? color(214, 219, 227) : color(58, 62, 70); }
     private Color light() { return color(245, 247, 250); }
 
     private static final int FALLBACK_ACCENT = 0xC89500;
@@ -1064,6 +1066,7 @@ final class DvrPage {
     }
 
     private void drawTabPill(String id, String caption, int x, int y, int w, int h, boolean sel, Runnable action) {
+        addSoftShadow(x, y, w, h, h / 2, 6, day ? 0.09 : 0.24);
         addRR(x, y, w, h, h / 2, sel ? accent() : tile());
         addClickable(id, caption, x, y, w, h, 20, sel ? accentFg() : muted(), 1, action, sel ? FONT_BOLD : FONT);
     }
@@ -1589,9 +1592,9 @@ final class DvrPage {
     private int perPage() { return 8; }
 
     private void buildFiles() {
-        int X = NAV_W + 28, Y = 14, VW = W - 180, VH = H - 28;
-        addCardBox(X, Y, VW, VH, 20);
-        int px = X + 28, pw = VW - 56;
+        // 文件列表直接铺在浅蓝色页面底上，不再套外层大卡片框
+        int X = NAV_W + 20, Y = 16, VW = W - NAV_W - 40, VH = H - 32;
+        int px = X, pw = VW;
 
         // 第一行：分类 + 排序（点击可切换最新/最早）
         String[] names = {"普通录像", "紧急录像", "照片"};
@@ -1606,7 +1609,7 @@ final class DvrPage {
         }
         int sortW = 132;
         int sortX = X + VW - 28 - sortW;
-        addTileBox(sortX, catY, sortW, catH, catH / 2);
+        addShadowedTileBox(sortX, catY, sortW, catH, catH / 2);
         addClickable("Sort", sortNewest ? "最新 ↓" : "最早 ↑", sortX, catY, sortW, catH, 20, day ? accentDark() : accent(), 1, () -> {
             sortNewest = !sortNewest;
             page = 0;
@@ -1620,12 +1623,12 @@ final class DvrPage {
         int nextW = 112;
         int nextX = X + VW - 28 - nextW;
         int prevX = nextX - 84 - nextW;
-        addTileBox(prevX, y2, nextW, h2, h2 / 2);
+        addShadowedTileBox(prevX, y2, nextW, h2, h2 / 2);
         addClickable("Prev", "上一页", prevX, y2, nextW, h2, 19, page > 0 ? fg() : muted2(), 1, () -> {
             if (page > 0) { page--; rebuild(); }
         });
         label("PageLabel", (page + 1) + " / " + pages, prevX + nextW, y2, 84, h2, 19, muted(), 1);
-        addTileBox(nextX, y2, nextW, h2, h2 / 2);
+        addShadowedTileBox(nextX, y2, nextW, h2, h2 / 2);
         addClickable("Next", "下一页", nextX, y2, nextW, h2, 19, page < pages - 1 ? fg() : muted2(), 1, () -> {
             if (page < pages - 1) { page++; rebuild(); }
         });
@@ -1646,7 +1649,8 @@ final class DvrPage {
             int x = px + c * (cardW + gap);
             int y = listTop + r * (cardH + gap);
             final int cardIndex = i;
-            addTileBox(x, y, cardW, cardH, 16);
+            addSoftShadow(x, y, cardW, cardH, 16, 8, day ? 0.10 : 0.26);
+            addCardBox(x, y, cardW, cardH, 16);
             String up = name.toUpperCase(Locale.US);
             String tag = up.endsWith(".JPG") ? "照片" : (category == 1 ? "紧急录像" : "▶ 录像");
             label("CardTag" + i, tag, x + 20, y + 16, cardW - 40, 26, 16, muted2(), 0);
@@ -2001,16 +2005,18 @@ final class DvrPage {
 
     // ---------- 设置 ----------
 private void buildSettings() {
-        int X = NAV_W + 28, Y = 14, VW = W - 180, VH = H - 28;
-        addCardBox(X, Y, VW, VH, 20);
+        // 设置卡片直接铺在浅蓝色页面底上，不再套外层大卡片框
+        int X = NAV_W + 20, Y = 16, VW = W - NAV_W - 40, VH = H - 32;
         int pad = 24, gap = 16, statusH = 132;
         int colW = (VW - pad * 2 - gap) / 2;
         int colTop = Y + pad;
         int colH = VH - pad * 2 - statusH - gap;
         int lx = X + pad, rx = lx + colW + gap;
 
-        addTileBox(lx, colTop, colW, colH, 16);
-        addTileBox(rx, colTop, colW, colH, 16);
+        addSoftShadow(lx, colTop, colW, colH, 16, 8, day ? 0.10 : 0.26);
+        addCardBox(lx, colTop, colW, colH, 16);
+        addSoftShadow(rx, colTop, colW, colH, 16, 8, day ? 0.10 : 0.26);
+        addCardBox(rx, colTop, colW, colH, 16);
         label("SetLeftHead", "录像设置", lx + 26, colTop + 14, colW - 52, 36, 22, muted2(), 0, 1, FONT_BOLD);
         label("SetRightHead", "辅助设置", rx + 26, colTop + 14, colW - 52, 36, 22, muted2(), 0, 1, FONT_BOLD);
 
@@ -2025,32 +2031,51 @@ private void buildSettings() {
         int rightCount = items.size() - leftCount;
         int maxRows = Math.max(1, Math.max(leftCount, rightCount + 1));
         int rowH = Math.min(80, (colH - 58 - 8) / maxRows);
+        int rowTop = colTop + 58;
 
+        addRR(lx + 26, rowTop - 4, colW - 52, 1, 0, divider());
+        addRR(rx + 26, rowTop - 4, colW - 52, 1, 0, divider());
         for (int i = 0; i < leftCount; i++) {
-            drawSettingRow(items.get(i), "SetL" + i, lx, colTop + 58 + i * rowH, colW, rowH);
+            drawSettingRow(items.get(i), "SetL" + i, lx, rowTop + i * rowH, colW, rowH);
+            if (i < leftCount - 1) addRR(lx + 26, rowTop + (i + 1) * rowH - 1, colW - 52, 1, 0, divider());
         }
         for (int i = 0; i < rightCount; i++) {
-            drawSettingRow(items.get(leftCount + i), "SetR" + i, rx, colTop + 58 + i * rowH, colW, rowH);
+            drawSettingRow(items.get(leftCount + i), "SetR" + i, rx, rowTop + i * rowH, colW, rowH);
+            if (i < rightCount - 1) addRR(rx + 26, rowTop + (i + 1) * rowH - 1, colW - 52, 1, 0, divider());
         }
 
-        int statusY = colTop + 58 + rightCount * rowH;
+        int statusY = rowTop + rightCount * rowH;
+        if (rightCount > 0) addRR(rx + 26, statusY - 1, colW - 52, 1, 0, divider());
         label("SetInfoL", "设备状态", rx + 26, statusY, colW - 200, rowH, 25, fg(), 0);
         addCircle(rx + colW - 26 - 88, statusY + rowH / 2, 5, connected ? green() : muted2());
         label("SetInfoV", connected ? "正常" : "未连接", rx + colW - 26 - 76, statusY, 76, rowH, 22, muted(), 0);
 
-        // 底部存储卡信息条：标题与已用空间拉开层级，避免贴得过近
+        // 底部存储卡信息条：左侧图标 + 标题/已用空间，底部细分隔线下放设备与版本信息
         int sy = Y + VH - pad - statusH;
-        addTileBox(X + pad, sy, VW - pad * 2, statusH, 16);
-        label("InfoHead", "存储卡", X + pad + 26, sy + 16, 200, 24, 20, muted2(), 0, 1, FONT_BOLD);
+        int sx = X + pad;
+        int sw = VW - pad * 2;
+        addSoftShadow(sx, sy, sw, statusH, 16, 8, day ? 0.10 : 0.26);
+        addCardBox(sx, sy, sw, statusH, 16);
+        int ix = sx + 26, iy = sy + 20;
+        addRR(ix, iy, 58, 58, 14, iconTile());
+        Color iconColor = muted2();
+        addRR(ix + 14, iy + 10, 30, 38, 6, iconColor);
+        addRR(ix + 19, iy + 15, 14, 5, 2, iconTile());
+        addCircle(ix + 21, iy + 39, 2, iconTile());
+        addRR(ix + 26, iy + 37, 12, 4, 2, iconTile());
+
+        int tx = ix + 58 + 16;
+        label("InfoHead", "存储卡", tx, sy + 16, 200, 24, 19, muted2(), 0, 1, FONT_BOLD);
         boolean hasStore = connected && sdCapacityKb > 0;
         label("Info1", hasStore ? "已用 " + storageSummary() : (connected ? "未检测到存储卡" : "未连接记录仪"),
-                X + pad + 26, sy + 52, 560, 38, 28, hasStore ? fg() : muted2(), 0, 1, FONT_BOLD);
+                tx, sy + 42, Math.max(240, sw - (tx - sx) - 26), 38, 28, hasStore ? fg() : muted2(), 0, 1, FONT_BOLD);
+        addRR(sx + 26, sy + 88, sw - 52, 1, 0, divider());
         String model = deviceModel == null || deviceModel.isEmpty() ? "—" : deviceModel;
         String firmware = deviceVersion == null || deviceVersion.isEmpty() ? "—" : deviceVersion;
         label("Info3", "设备型号 " + model + " · 记录仪固件 " + firmware,
-                X + pad + 26, sy + 100, 620, 24, 18, muted2(), 0);
+                sx + 26, sy + 100, 620, 24, 18, muted2(), 0);
         label("Info4", "Build " + BUILD_DATE + " · 版本 " + BUILD_TAG,
-                X + pad + VW - pad * 2 - 560, sy + 100, 534, 24, 18, muted2(), 2);
+                sx + sw - 560, sy + 100, 534, 24, 18, muted2(), 2);
     }
 
     private void drawSettingRow(final DvrAdapter.SettingItem item, String id, int cx, int ry, int cardW, int rowH) {
@@ -2087,6 +2112,7 @@ private void buildSettings() {
     }
 
     private void drawChoice(String id, String caption, int x, int y, int w, int h, Runnable action) {
+        addSoftShadow(x, y, w, h, h / 2, 4, day ? 0.08 : 0.22);
         addCardBox(x, y, w, h, h / 2);
         addClickable(id, caption, x, y, w, h, 22, fg(), 1, action);
     }
@@ -2181,6 +2207,41 @@ private void buildChoicePopup() {
 
     private void addRR(int x, int y, int w, int h, int r, Color color) {
         shapes.add(new Shape(0, x, y, w, h, r, color));
+    }
+
+    /** 给卡片/按钮底部加一层柔和外阴影，先画阴影再画控件本体。 */
+    private void addSoftShadow(int x, int y, int w, int h, int r, int size, double maxA) {
+        if (size <= 0 || w <= 0 || h <= 0) return;
+        int sw = w + size * 2, sh = h + size * 2;
+        byte[] px = new byte[sw * sh * 4];
+        double cx = w / 2.0, cy = h / 2.0;
+        double rr = Math.min(r, Math.min(w, h) / 2.0);
+        for (int yy = 0; yy < sh; yy++) {
+            double py = (yy - size + 2) + 0.5;
+            double qy = Math.abs(py - cy) - (h / 2.0 - rr);
+            for (int xx = 0; xx < sw; xx++) {
+                double pxx = (xx - size) + 0.5;
+                double qx = Math.abs(pxx - cx) - (w / 2.0 - rr);
+                double ax = Math.max(qx, 0), ay = Math.max(qy, 0);
+                double dist = Math.sqrt(ax * ax + ay * ay) + Math.min(Math.max(qx, qy), 0) - rr;
+                double a;
+                if (dist <= 0) a = maxA;
+                else if (dist >= size) continue;
+                else {
+                    double u = 1.0 - dist / size;
+                    a = maxA * u * u;
+                }
+                int ai = (int) Math.round(255.0 * Math.max(0.0, Math.min(0.85, a)));
+                if (ai <= 0) continue;
+                px[(yy * sw + xx) * 4 + 3] = (byte) ai;
+            }
+        }
+        shapes.add(new Shape(x - size, y - size + 2, sw, sh, sw, sh, px));
+    }
+
+    private void addShadowedTileBox(int x, int y, int w, int h, int r) {
+        addSoftShadow(x, y, w, h, r, 6, day ? 0.09 : 0.24);
+        addTileBox(x, y, w, h, r);
     }
 
     private void addCircle(int cx, int cy, int radius, Color color) {
