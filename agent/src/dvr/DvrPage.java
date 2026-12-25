@@ -58,6 +58,19 @@ import java.util.regex.Pattern;
  * 强调色跟随车机氛围灯 / HMI 主题色。
  */
 final class DvrPage {
+    private static final String BUILD_DATE = "2026-12-25";
+    private static final String BUILD_TAG = buildTag();
+
+    private static String buildTag() {
+        try {
+            Package p = DvrPage.class.getPackage();
+            if (p != null && p.getName() != null && !p.getName().isEmpty()) {
+                return p.getName().toUpperCase(Locale.ROOT);
+            }
+        } catch (Throwable ignored) {
+        }
+        return "—";
+    }
     private static final String FONT = "VWTextCarUI-Regular.ttf";
     private static final String FONT_BOLD = "VWTextCarUI-Bold.ttf";
     private static final String FONT_HEAD = "VWHeadCarUI-Regular.ttf";
@@ -2032,10 +2045,12 @@ private void buildSettings() {
         boolean hasStore = connected && sdCapacityKb > 0;
         label("Info1", hasStore ? "已用 " + storageSummary() : (connected ? "未检测到存储卡" : "未连接记录仪"),
                 X + pad + 26, sy + 52, 560, 38, 28, hasStore ? fg() : muted2(), 0, 1, FONT_BOLD);
-        label("Info3", "软件版本 0.5.8 · 记录仪固件 " + (deviceVersion.isEmpty() ? "—" : deviceVersion),
+        String model = deviceModel == null || deviceModel.isEmpty() ? "—" : deviceModel;
+        String firmware = deviceVersion == null || deviceVersion.isEmpty() ? "—" : deviceVersion;
+        label("Info3", "设备型号 " + model + " · 记录仪固件 " + firmware,
                 X + pad + 26, sy + 100, 620, 24, 18, muted2(), 0);
-        String dev = deviceModel == null || deviceModel.isEmpty() ? "" : " · 设备 " + deviceModel;
-        label("Info4", "录像分辨率 " + resolution + dev, X + pad + VW - pad * 2 - 500, sy + 100, 474, 24, 18, muted2(), 2);
+        label("Info4", "Build " + BUILD_DATE + " · 版本 " + BUILD_TAG,
+                X + pad + VW - pad * 2 - 560, sy + 100, 534, 24, 18, muted2(), 2);
     }
 
     private void drawSettingRow(final DvrAdapter.SettingItem item, String id, int cx, int ry, int cardW, int rowH) {
